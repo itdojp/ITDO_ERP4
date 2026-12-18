@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# This runner is for the named GitHub-hosted pilot only, not a local/production recipe.
+[[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted ]]
+[[ "${GITHUB_REF:-}" == refs/heads/dot/synthetic-one-room-20261218 ]]
+[[ "${GITHUB_RUN_ID:-}" =~ ^[0-9]+$ && "${GITHUB_RUN_ATTEMPT:-}" =~ ^[0-9]+$ ]]
+[[ -z "${DATABASE_URL:-}" && -z "${SHADOW_DATABASE_URL:-}" ]]
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+[[ "$(git -C "$root" rev-parse HEAD^)" == 3054caa2e7837c4f9ff96aa5ccf922881c42879d ]]
+tmp=$(mktemp -d "${RUNNER_TEMP:?}/erp4-synthetic-room.XXXXXXXX")
+cid=''
+cleanup() {
+  if [[ "$cid" =~ ^[a-f0-9]{64}$ ]]; then docker stop --time 5 "$cid" >/dev/null || true; fi
+}
+trap cleanup EXIT
+
+db_user=erp4_synthetic_room
+primary=erp4_synthetic_room_primary
+restore=erp4_synthetic_room_restore
+password=$(node -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("hex"))')
+printf '::add-mask::%s\n' "$password"
+cid=$(docker run --rm --detach \
+  --name "erp4-synthetic-room-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
+  --tmpfs /var/lib/postgresql/data:rw,size=1g \
+  --publish 127.0.0.1::5432 \
+  -e "POSTGRES_USER=$db_user" -e "POSTGRES_PASSWORD=$password" \
+  -e "POSTGRES_DB=$primary" \
+  docker.io/library/postgres:15@sha256:6ab12ad4395ee49ab49fe19530f7e183c5a9c97fc47cf687b3e281bec5f91ee4)
+[[ "$cid" =~ ^[a-f0-9]{64}$ ]]
+binding=$(docker port "$cid" 5432/tcp)
+[[ "$binding" =~ ^127\.0\.0\.1:([0-9]+)$ ]]
+port=${BASH_REMATCH[1]}
+for _ in $(seq 1 60); do
+  if docker exec "$cid" pg_isready -h 127.0.0.1 -U "$db_user" -d "$primary" >/dev/null; then break; fi
+  sleep 1
+done
+docker exec "$cid" pg_isready -h 127.0.0.1 -U "$db_user" -d "$primary" >/dev/null
+db_url() { printf 'postgresql://%s:%s@127.0.0.1:%s/%s?schema=public' "$db_user" "$password" "$port" "$1"; }
+export DATABASE_URL="$(db_url "$primary")"
+export NODE_ENV=test AUTH_MODE=header MAIL_TRANSPORT=stub CHAT_ATTACHMENT_PROVIDER=local
+export KNOWLEDGE_CURSOR_SIGNING_SECRET=synthetic-room-test-only-not-a-credential
+export CHATWORK_SYNTHETIC_ROOM_CONFIRM=1 CHATWORK_SYNTHETIC_ROOM_ROOT="$tmp"
+export CHAT_ATTACHMENT_LOCAL_DIR="$tmp/primary-store"
+mkdir "$CHAT_ATTACHMENT_LOCAL_DIR" "$tmp/restore-store"
+
+cd "$root/packages/backend"
+./node_modules/.bin/prisma generate --config ./prisma.config.ts >/dev/null
+./node_modules/.bin/prisma migrate deploy --config ./prisma.config.ts >/dev/null
+npm run build >/dev/null
+node scripts/chatwork-single-room-synthetic.mjs primary
+
+docker exec "$cid" createdb -U "$db_user" "$restore"
+docker exec "$cid" pg_dump -U "$db_user" -d "$primary" --format=custom --no-owner > "$tmp/synthetic.dump"
+docker exec -i "$cid" pg_restore -U "$db_user" -d "$restore" --no-owner --exit-on-error < "$tmp/synthetic.dump"
+cp -a "$tmp/primary-store/." "$tmp/restore-store/"
+export DATABASE_URL="$(db_url "$restore")" CHAT_ATTACHMENT_LOCAL_DIR="$tmp/restore-store"
+node scripts/chatwork-single-room-synthetic.mjs restore
