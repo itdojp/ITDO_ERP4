@@ -7,9 +7,10 @@ set -euo pipefail
 [[ "${GITHUB_RUN_ID:-}" =~ ^[0-9]+$ && "${GITHUB_RUN_ATTEMPT:-}" =~ ^[0-9]+$ ]]
 [[ -z "${DATABASE_URL:-}" && -z "${SHADOW_DATABASE_URL:-}" ]]
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-[[ "$(git -C "$root" rev-parse HEAD^)" == 3054caa2e7837c4f9ff96aa5ccf922881c42879d ]]
+[[ "$(git -C "$root" rev-parse HEAD^)" == 3b48b6cf7750c83b9636deb4894ceec2c71f911a ]]
 tmp=$(mktemp -d "${RUNNER_TEMP:?}/erp4-synthetic-room.XXXXXXXX")
 cid=''
+primary_cid=''
 cleanup() {
   if [[ "$cid" =~ ^[a-f0-9]{64}$ ]]; then docker stop --time 5 "$cid" >/dev/null || true; fi
 }
@@ -50,9 +51,37 @@ cd "$root/packages/backend"
 npm run build >/dev/null
 node scripts/chatwork-single-room-synthetic.mjs primary
 
-docker exec "$cid" createdb -U "$db_user" "$restore"
+# Stop the primary container before starting the independent restore target.
 docker exec "$cid" pg_dump -U "$db_user" -d "$primary" --format=custom --no-owner > "$tmp/synthetic.dump"
-docker exec -i "$cid" pg_restore -U "$db_user" -d "$restore" --no-owner --exit-on-error < "$tmp/synthetic.dump"
+[[ -s "$tmp/synthetic.dump" ]]
+sha256sum "$tmp/synthetic.dump" > "$tmp/synthetic.dump.sha256"
 cp -a "$tmp/primary-store/." "$tmp/restore-store/"
+primary_cid="$cid"
+docker stop --time 5 "$primary_cid" >/dev/null
+running_primary=$(docker ps -q --filter "id=$primary_cid")
+[[ -z "$running_primary" ]]
+cid=''
+unset DATABASE_URL
+
+password=$(node -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("hex"))')
+printf '::add-mask::%s\n' "$password"
+cid=$(docker run --rm --detach \
+  --name "erp4-synthetic-room-restore-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
+  --tmpfs /var/lib/postgresql/data:rw,size=1g \
+  --publish 127.0.0.1::5432 \
+  -e "POSTGRES_USER=$db_user" -e "POSTGRES_PASSWORD=$password" \
+  -e "POSTGRES_DB=$restore" \
+  docker.io/library/postgres:15@sha256:6ab12ad4395ee49ab49fe19530f7e183c5a9c97fc47cf687b3e281bec5f91ee4)
+[[ "$cid" =~ ^[a-f0-9]{64}$ && "$cid" != "$primary_cid" ]]
+binding=$(docker port "$cid" 5432/tcp)
+[[ "$binding" =~ ^127\.0\.0\.1:([0-9]+)$ ]]
+port=${BASH_REMATCH[1]}
+for _ in $(seq 1 60); do
+  if docker exec "$cid" pg_isready -h 127.0.0.1 -U "$db_user" -d "$restore" >/dev/null; then break; fi
+  sleep 1
+done
+docker exec "$cid" pg_isready -h 127.0.0.1 -U "$db_user" -d "$restore" >/dev/null
+sha256sum -c --status "$tmp/synthetic.dump.sha256"
+docker exec -i "$cid" pg_restore -U "$db_user" -d "$restore" --no-owner --exit-on-error < "$tmp/synthetic.dump"
 export DATABASE_URL="$(db_url "$restore")" CHAT_ATTACHMENT_LOCAL_DIR="$tmp/restore-store"
 node scripts/chatwork-single-room-synthetic.mjs restore

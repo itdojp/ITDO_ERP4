@@ -68,23 +68,61 @@ const unread = async () => (await json(await req('GET', '/chat-rooms/' + roomId 
 const notices = () => prisma.appNotification.count();
 
 function plan(input, stored) {
-  const seen = new Map(stored.map((v) => [v.id, v]));
-  const added = [], duplicates = [], held = {};
+  // Only the bounded synthetic fixture planner. Never a production importer.
+  const order = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+  const keys = ['id', 'roomId', 'userId', 'body', 'createdAt', 'parentMessageId', 'threadRootId'];
+  const same = (a, b) => keys.every((key) => key === 'createdAt'
+    ? a[key] instanceof Date && b[key] instanceof Date && a[key].getTime() === b[key].getTime()
+    : a[key] === b[key]);
+  const existing = new Map(stored.map((row) => [row.id, row]));
+  const incoming = new Map(), held = Object.create(null), duplicates = [], added = [];
   for (const row of input) {
-    const sameId = seen.get(row.id);
-    if (sameId) {
-      const keys = Object.keys(row);
-      if (keys.every((key) => String(sameId[key]) === String(row[key]))) duplicates.push(row.id);
-      else held[row.id] = 'identity-conflict';
+    const group = incoming.get(row.id) ?? [];
+    group.push(row);
+    incoming.set(row.id, group);
+  }
+  const ids = [...incoming.keys()].sort(order), selected = new Map();
+  for (const id of ids) {
+    const group = incoming.get(id), row = group[0], prior = existing.get(id);
+    if (group.some((v) => !same(v, row)) || (prior && !same(prior, row))) {
+      held[id] = 'identity-conflict';
       continue;
     }
-    const parent = seen.get(row.parentMessageId);
-    const hold = !row.userId ? 'actor' : row.parentMessageId && !parent ? 'parent' : parent?.parentMessageId ? 'depth' : null;
-    if (hold) { held[row.id] = hold; continue; }
-    seen.set(row.id, row);
-    added.push(row);
+    if (!row.userId) { held[id] = 'actor'; continue; }
+    if (prior) { duplicates.push(...group.map((v) => v.id)); continue; }
+    selected.set(id, row);
   }
-  return { added, duplicates, held };
+  const active = [], done = new Set();
+  function resolve(id) {
+    if (Object.hasOwn(held, id)) return false;
+    if (existing.has(id) || done.has(id)) return true;
+    const row = selected.get(id);
+    if (!row) return false;
+    const i = active.indexOf(id);
+    if (i >= 0) {
+      for (const cyclic of active.slice(i)) held[cyclic] = 'cycle';
+      return false;
+    }
+    active.push(id);
+    if (row.parentMessageId) {
+      const parent = existing.get(row.parentMessageId) ?? selected.get(row.parentMessageId);
+      if (held[row.parentMessageId] === 'identity-conflict') held[id] = 'parent-conflict';
+      else if (!parent) held[id] = Object.hasOwn(held, row.parentMessageId) ? 'parent-held' : 'parent';
+      else if (!resolve(row.parentMessageId)) {
+        if (!Object.hasOwn(held, id)) held[id] = 'parent-held';
+      } else if (parent.roomId !== row.roomId) held[id] = 'parent-room';
+      else if (parent.parentMessageId || row.threadRootId !== parent.id) held[id] = 'depth';
+    } else if (row.threadRootId !== null) held[id] = 'thread-root';
+    active.pop();
+    if (Object.hasOwn(held, id)) return false;
+    done.add(id);
+    added.push(row);
+    for (let i = 1; i < incoming.get(id).length; i++) duplicates.push(id);
+    return true;
+  }
+  for (const id of ids) if (selected.has(id)) resolve(id);
+  return { added, duplicates: duplicates.sort(order),
+    held: Object.fromEntries(Object.entries(held).sort(([a], [b]) => order(a, b))) };
 }
 const expectedHeld = { 'synthetic-c': 'depth', 'synthetic-p': 'parent', 'synthetic-u': 'actor' };
 async function assertReplay() {
@@ -97,6 +135,36 @@ async function assertReplay() {
   assert.equal(await notices(), count);
   assert.equal(await unread(), unreadBefore);
 }
+async function assertThreadPagination() {
+  const before = await readRows();
+  const statesBefore = serial(await prisma.chatReadState.findMany({
+    where: { roomId }, orderBy: { userId: 'asc' },
+  }));
+  const noticeBefore = await notices();
+  const unreadBefore = await unread();
+  const threadUrl = '/chat-messages/synthetic-a/thread?limit=1';
+  const first = json(await req('GET', threadUrl, actors.viewer), 'thread first page');
+  assert.deepEqual(first.replies.map((v) => v.id), ['synthetic-b']);
+  assert.equal(first.replyCount, 2);
+  assert.ok(typeof first.nextCursor === 'string' && first.nextCursor.length > 0);
+  const cursor = encodeURIComponent(first.nextCursor);
+  // A reply ID resolves to the same root and the cursor is bound to the actor/root.
+  const second = json(await req('GET', '/chat-messages/synthetic-b/thread?limit=1&cursor=' + cursor, actors.viewer), 'thread second page');
+  assert.deepEqual(second.replies.map((v) => v.id), ['synthetic-b2']);
+  assert.equal(second.replyCount, 2);
+  assert.equal(second.nextCursor, null);
+  for (const actor of [actors.other, actors.left]) {
+    assert.equal((await req('GET', threadUrl, actor)).statusCode, 404, 'thread ACL');
+    assert.equal((await req('GET', threadUrl + '&cursor=' + cursor, actor)).statusCode, 404, 'thread cursor ACL');
+  }
+  // Read audit logs are permitted; migration state and application notices must not change.
+  assert.deepEqual(await readRows(), before);
+  assert.deepEqual(serial(await prisma.chatReadState.findMany({
+    where: { roomId }, orderBy: { userId: 'asc' },
+  })), statesBefore);
+  assert.equal(await notices(), noticeBefore);
+  assert.equal(await unread(), unreadBefore);
+}
 async function visibility() {
   const markerUrl = '/chat-messages/search?q=synthetic-search-marker&limit=20';
   const timelineUrl = '/chat-rooms/' + roomId + '/messages?limit=20';
@@ -105,6 +173,7 @@ async function visibility() {
   assert.ok(timeline.items.some((v) => v.id === 'synthetic-a'));
   const thread = json(await req('GET', '/chat-messages/synthetic-a/thread?limit=20', actors.viewer), 'thread');
   assert.deepEqual(thread.replies.map((v) => v.id).sort(), ['synthetic-b', 'synthetic-b2']);
+  await assertThreadPagination();
   const search = json(await req('GET', markerUrl, actors.viewer), 'viewer search');
   assert.deepEqual(search.items.map((v) => v.id), ['synthetic-a']);
   const dl = await req('GET', attachmentUrl, actors.viewer);
@@ -118,6 +187,40 @@ async function visibility() {
     assert.ok([403, 404].includes((await req('GET', attachmentUrl, actor)).statusCode), 'attachment denied');
   }
 }
+async function assertPostRestoreContinuation() {
+  const before = await readRows();
+  assert.equal(before.length, 6);
+  const boundary = before.at(-1);
+  json(await req('POST', '/chat-rooms/' + roomId + '/read', actors.viewer, {
+    through: boundary.createdAt.toISOString(), throughMessageId: boundary.id,
+  }), 'restore explicit read boundary');
+  const state = await prisma.chatReadState.findUnique({ where: {
+    roomId_userId: { roomId, userId: actors.viewer },
+  } });
+  assert.equal(state.lastReadActivitySequence, boundary.activitySequence);
+  assert.equal(state.lastReadMessageId, boundary.id);
+  assert.equal(await unread(), 0);
+  const noticesBefore = await notices();
+  const live = json(await req('POST', '/chat-rooms/' + roomId + '/messages', actors.author, {
+    body: 'Synthetic post-restore root',
+  }), 'post restore root');
+  const after = await readRows();
+  assert.equal(after.length, before.length + 1);
+  assert.deepEqual(after.slice(0, -1), before, 'previous rows unchanged');
+  const newRow = after.at(-1);
+  assert.equal(newRow.id, live.id);
+  assert.equal(newRow.roomId, roomId);
+  assert.equal(newRow.userId, actors.author);
+  assert.equal(newRow.body, "Synthetic post-restore root");
+  assert.ok(newRow.activitySequence > boundary.activitySequence, 'restored sequence advanced');
+  assert.equal(newRow.parentMessageId, null);
+  assert.equal(newRow.threadRootId, null);
+  assert.equal(await unread(), 1);
+  assert.deepEqual(await prisma.appNotification.findMany({
+    where: { messageId: live.id }, select: { userId: true, kind: true },
+  }), [{ userId: actors.viewer, kind: 'chat_message' }]);
+  assert.equal(await notices(), noticesBefore + 1);
+}
 async function checkRestore() {
   const previous = JSON.parse(await readFile(evidenceFile, 'utf8'));
   assert.deepEqual(serial(await readRows()), previous.messages, 'restored rows and relationships');
@@ -126,7 +229,8 @@ async function checkRestore() {
   assert.equal(await notices(), previous.notifications, 'restored application notification count');
   await visibility();
   await assertReplay();
-  console.log('RESTORE_PASS: independently restored database and attachment bytes, row identity and ACLs');
+  await assertPostRestoreContinuation();
+  console.log('RESTORE_PASS: separate-container restore, attachment bytes, row identity, ACLs, pagination, resumed sequence and unread');
 }
 async function checkPrimary() {
   assert.equal(await prisma.chatRoom.count(), 0, 'fresh synthetic database');
@@ -139,6 +243,7 @@ async function checkPrimary() {
   ]});
   assert.equal(await prisma.chatReadState.count(), 0, 'no prior read-state');
   const dry = plan(rows, await readRows());
+  assert.deepEqual(plan([...rows].reverse(), []), dry, 'reverse-order synthetic fixture');
   assert.equal(dry.added.length, 4);
   assert.deepEqual(dry.held, expectedHeld);
   assert.equal((await readRows()).length, 0);
