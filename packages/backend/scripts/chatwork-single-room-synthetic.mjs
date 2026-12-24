@@ -305,10 +305,13 @@ try {
   json(await app.inject('/readyz'), 'database readiness');
   if (phase === 'primary') await checkPrimary();
   else await checkRestore();
+  // The original pilot must pass before exercising the separate native-import fixture.
+  const { checkNativeImport } = await import('./chatwork-native-import-synthetic.mjs');
+  await checkNativeImport({ phase, prisma, app, root });
 } catch (err) {
   // Do not print Prisma connection strings, response bodies, paths or dumps.
   if (err?.code === 'ERR_ASSERTION') {
-    const frame = String(err.stack ?? '').match(/chatwork-single-room-synthetic\.mjs:[0-9]+:[0-9]+/);
+    const frame = String(err.stack ?? '').match(/chatwork-(?:single-room|native-import)-synthetic\.mjs:[0-9]+:[0-9]+/);
     console.error('SYNTHETIC_CHECK_FAILED', frame?.[0] ?? 'assertion');
   } else {
     console.error('SYNTHETIC_CHECK_FAILED', err?.name ?? 'Error');

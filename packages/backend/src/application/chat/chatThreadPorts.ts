@@ -104,6 +104,7 @@ export type ChatThreadMessage = {
   id: string;
   roomId: string;
   messageType: 'text';
+  historicalImport: boolean;
   parentMessageId: string | null;
   threadRootId: string | null;
   userId: string;

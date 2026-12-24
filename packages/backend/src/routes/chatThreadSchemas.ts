@@ -67,6 +67,7 @@ const messageProperties = {
   id: Type.String(),
   roomId: Type.String(),
   messageType: Type.Literal('text'),
+  historicalImport: Type.Boolean(),
   parentMessageId: nullableString,
   threadRootId: nullableString,
   userId: Type.String(),

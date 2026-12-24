@@ -641,6 +641,7 @@ model ChatRoom {
   notificationSettings      ChatRoomNotificationSetting[]
   knowledgeShares           KnowledgeShare[]
   knowledgeThreadPromotions KnowledgeThreadPromotion[]    @relation("KnowledgeThreadPromotionRoom")
+  chatworkImport ChatworkRoomImport?
 
   @@unique([type, projectId])
   @@index([type, createdAt])
@@ -673,6 +674,8 @@ enum ChatMessageType {
 model ChatMessage {
   id               String                            @id @default(uuid())
   activitySequence BigInt                            @unique @default(autoincrement())
+  historicalImport Boolean @default(false)
+  chatworkImport ChatworkPostImport?
   room             ChatRoom                          @relation(fields: [roomId], references: [id], onDelete: Restrict)
   roomId           String
   messageType      ChatMessageType                   @default(text)
@@ -3379,6 +3382,7 @@ model UserAccount {
   identities     UserIdentity[]
   authSessions   AuthSession[]
   payrollProfile EmployeePayrollProfile?
+  chatworkAuthorMappings ChatworkAuthorImport[]
 
   @@index([active])
 }
@@ -3538,4 +3542,74 @@ model GroupAccount {
   knowledgeSynthesisGrants KnowledgeSynthesisGroupGrant[]
 
   @@index([displayName])
+}
+
+// Candidate: company-controlled mirror room bindings and source audit records.
+model ChatworkRoomImport {
+  sourceRoomId String @id
+  roomId String @unique
+  room ChatRoom @relation(fields: [roomId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  mode String
+  aclEpoch BigInt
+  cursor String
+  initialWatermark BigInt
+  authors ChatworkAuthorImport[]
+  posts ChatworkPostImport[]
+  batches ChatworkImportBatch[]
+  @@unique([sourceRoomId, roomId])
+}
+model ChatworkAuthorImport {
+  sourceRoomId String
+  sourceAuthorId String
+  userId String
+  room ChatworkRoomImport @relation(fields: [sourceRoomId], references: [sourceRoomId], onDelete: Restrict, onUpdate: NoAction)
+  user UserAccount @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  posts ChatworkPostImport[]
+  @@id([sourceRoomId, sourceAuthorId])
+}
+model ChatworkPostImport {
+  sourceRoomId String
+  sourceMessageId String
+  roomId String
+  messageId String @unique
+  sourceAuthorId String
+  sentSeconds BigInt
+  parentSourceMessageId String?
+  version BigInt
+  versionHash String
+  rawHash String
+  historicalImport Boolean
+  deleted Boolean @default(false)
+  sourceRoom ChatworkRoomImport @relation(fields: [sourceRoomId, roomId], references: [sourceRoomId, roomId], onDelete: Restrict, onUpdate: NoAction)
+  nativeMessage ChatMessage @relation(fields: [messageId, roomId], references: [id, roomId], onDelete: Restrict, onUpdate: NoAction)
+  sourceAuthor ChatworkAuthorImport @relation(fields: [sourceRoomId, sourceAuthorId], references: [sourceRoomId, sourceAuthorId], onDelete: Restrict, onUpdate: NoAction)
+  parent ChatworkPostImport? @relation("ChatworkSourceReply", fields: [sourceRoomId, parentSourceMessageId], references: [sourceRoomId, sourceMessageId], onDelete: Restrict, onUpdate: NoAction)
+  replies ChatworkPostImport[] @relation("ChatworkSourceReply")
+  evidence ChatworkImportEvidence[]
+  @@id([sourceRoomId, sourceMessageId])
+  @@unique([messageId, roomId])
+}
+model ChatworkImportBatch {
+  sourceRoomId String
+  batchId String
+  requestHash String
+  manifestHash String
+  priorCursor String
+  nextCursor String
+  room ChatworkRoomImport @relation(fields: [sourceRoomId], references: [sourceRoomId], onDelete: Restrict, onUpdate: NoAction)
+  evidence ChatworkImportEvidence[]
+  @@id([sourceRoomId, batchId])
+}
+model ChatworkImportEvidence {
+  sourceRoomId String
+  batchId String
+  sequence Int
+  recordIndex Int
+  sourceMessageId String
+  rawHash String
+  rawHtmlHash String
+  batch ChatworkImportBatch @relation(fields: [sourceRoomId, batchId], references: [sourceRoomId, batchId], onDelete: Restrict, onUpdate: NoAction)
+  post ChatworkPostImport @relation(fields: [sourceRoomId, sourceMessageId], references: [sourceRoomId, sourceMessageId], onDelete: Restrict, onUpdate: NoAction)
+  @@id([sourceRoomId, batchId, sequence, recordIndex])
+  @@index([sourceRoomId, sourceMessageId])
 }

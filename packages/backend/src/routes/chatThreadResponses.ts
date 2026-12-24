@@ -39,6 +39,7 @@ export function chatThreadMessageResponse(message: ChatThreadMessage) {
     id: message.id,
     roomId: message.roomId,
     messageType: message.messageType,
+    historicalImport: message.historicalImport,
     parentMessageId: message.parentMessageId,
     threadRootId: message.threadRootId,
     userId: message.userId,

@@ -25,6 +25,7 @@ export type ChatMessage = {
   id: string;
   roomId: string;
   messageType: 'text';
+  historicalImport?: boolean;
   parentMessageId: string | null;
   threadRootId: string | null;
   userId: string;
@@ -391,6 +392,9 @@ export function normalizeChatMessage(value: unknown): ChatMessage | null {
   if (message.messageType !== undefined && message.messageType !== 'text') {
     return null;
   }
+  if (message.historicalImport !== undefined && typeof message.historicalImport !== 'boolean') {
+    return null;
+  }
   const deleted = booleanValue(message.deleted) || message.deletedAt != null;
   if (!deleted && typeof message.body !== 'string') return null;
   const deletedReason =
@@ -438,6 +442,9 @@ export function normalizeChatMessage(value: unknown): ChatMessage | null {
     deletedAt: nullableStringValue(message.deletedAt),
     deletedReason,
   };
+  if (typeof message.historicalImport === 'boolean') {
+    normalized.historicalImport = message.historicalImport;
+  }
   if ('replyCount' in message) {
     normalized.replyCount = finiteNonNegativeInteger(message.replyCount);
   }
@@ -547,9 +554,12 @@ export function newestVisibleMessageBoundary(
   const candidates = options?.excludeNewestTimestamp
     ? orderedTimestamps.slice(1)
     : orderedTimestamps;
-  const selected = candidates.find(
-    ([, atTimestamp]) => atTimestamp.length === 1,
-  )?.[1][0];
+  // A late-imported historical message has no read boundary. Apply the
+  // pagination guard to the visible timestamp groups before filtering.
+  const eligible = candidates.map(([, atTimestamp]) =>
+    atTimestamp.filter((message) => !message.historicalImport),
+  );
+  const selected = eligible.find((atTimestamp) => atTimestamp.length === 1)?.[0];
   return selected
     ? { through: selected.createdAt, throughMessageId: selected.id }
     : null;

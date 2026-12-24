@@ -616,3 +616,42 @@ describe('roomChatModel', () => {
     ).toBeNull();
   });
 });
+
+describe('historical Chatwork import read boundaries', () => {
+  function imported(id: string, at: string, historicalImport: boolean) {
+    const item = normalizeChatMessage(message(id, { createdAt: at, historicalImport }));
+    expect(item).not.toBeNull();
+    return item!;
+  }
+  const first = '2026-08-09T00:00:00.000Z';
+  const second = '2026-08-09T00:00:01.000Z';
+
+  it('does not create a read boundary for a history-only page', () => {
+    const older = imported('history', first, true);
+    expect(older.historicalImport).toBe(true);
+    expect(newestVisibleMessageBoundary([older])).toBeNull();
+  });
+
+  it('does not advance read state past a native unread boundary for recovered history', () => {
+    const live = imported('live', first, false);
+    const recovered = imported('history', second, true);
+    expect(newestVisibleMessageBoundary([live, recovered])?.throughMessageId).toBe('live');
+  });
+
+  it('retains same-timestamp ambiguity between live posts only', () => {
+    const live = imported('live', second, false);
+    const recovered = imported('history', second, true);
+    expect(newestVisibleMessageBoundary([live, recovered])?.throughMessageId).toBe('live');
+    const other = imported('other', second, false);
+    expect(newestVisibleMessageBoundary([live, recovered, other])).toBeNull();
+  });
+
+  it('keeps the page timestamp guard and rejects malformed history flags', () => {
+    const live = imported('live', first, false);
+    const recovered = imported('history', second, true);
+    expect(newestVisibleMessageBoundary([live, recovered], {excludeNewestTimestamp:true})?.throughMessageId).toBe('live');
+    for (const flag of ['false',0,null,{},[]]) {
+      expect(normalizeChatMessage(message('bad', {historicalImport:flag}))).toBeNull();
+    }
+  });
+});

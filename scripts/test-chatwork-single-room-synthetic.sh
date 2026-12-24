@@ -7,7 +7,7 @@ set -euo pipefail
 [[ "${GITHUB_RUN_ID:-}" =~ ^[0-9]+$ && "${GITHUB_RUN_ATTEMPT:-}" =~ ^[0-9]+$ ]]
 [[ -z "${DATABASE_URL:-}" && -z "${SHADOW_DATABASE_URL:-}" ]]
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-[[ "$(git -C "$root" rev-parse HEAD^)" == 3b48b6cf7750c83b9636deb4894ceec2c71f911a ]]
+[[ "$(git -C "$root" rev-parse HEAD^)" == dbba0e7d5d1e30892d1329ab6a6fd8cc28248504 ]]
 tmp=$(mktemp -d "${RUNNER_TEMP:?}/erp4-synthetic-room.XXXXXXXX")
 cid=''
 primary_cid=''
