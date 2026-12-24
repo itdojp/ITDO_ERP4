@@ -7,7 +7,11 @@ set -euo pipefail
 [[ "${GITHUB_RUN_ID:-}" =~ ^[0-9]+$ && "${GITHUB_RUN_ATTEMPT:-}" =~ ^[0-9]+$ ]]
 [[ -z "${DATABASE_URL:-}" && -z "${SHADOW_DATABASE_URL:-}" ]]
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-[[ "$(git -C "$root" rev-parse HEAD^)" == dbba0e7d5d1e30892d1329ab6a6fd8cc28248504 ]]
+# One narrow follow-up to the completed native synthetic-room pilot.
+read -r head_commit parent_commit extra_parent <<< "$(git -C "$root" rev-list --parents -n 1 HEAD)"
+[[ "$parent_commit" == 992578b63f860269e82f4c9d501fa626f20e6b3c && -z "$extra_parent" ]]
+expected_followup_diff=$'M\tdocs/api/openapi.json\nM\tpackages/backend/src/adapters/chat/prismaImportTransaction.ts\nM\tpackages/backend/src/services/chatReadState.ts\nM\tscripts/test-chatwork-single-room-synthetic.sh'
+[[ "$(git -C "$root" diff --name-status --no-renames "$parent_commit" "$head_commit" | LC_ALL=C sort)" == "$expected_followup_diff" ]]
 tmp=$(mktemp -d "${RUNNER_TEMP:?}/erp4-synthetic-room.XXXXXXXX")
 cid=''
 primary_cid=''

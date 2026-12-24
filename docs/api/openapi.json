@@ -9828,6 +9828,9 @@
                       "nullable": true,
                       "type": "string"
                     },
+                    "historicalImport": {
+                      "type": "boolean"
+                    },
                     "id": {
                       "type": "string"
                     },
@@ -9889,6 +9892,7 @@
                     "id",
                     "roomId",
                     "messageType",
+                    "historicalImport",
                     "parentMessageId",
                     "threadRootId",
                     "userId",
@@ -10203,6 +10207,9 @@
                             "nullable": true,
                             "type": "string"
                           },
+                          "historicalImport": {
+                            "type": "boolean"
+                          },
                           "id": {
                             "type": "string"
                           },
@@ -10245,6 +10252,7 @@
                           "id",
                           "roomId",
                           "messageType",
+                          "historicalImport",
                           "parentMessageId",
                           "threadRootId",
                           "userId",
@@ -10443,6 +10451,9 @@
                           "nullable": true,
                           "type": "string"
                         },
+                        "historicalImport": {
+                          "type": "boolean"
+                        },
                         "id": {
                           "type": "string"
                         },
@@ -10494,6 +10505,7 @@
                         "id",
                         "roomId",
                         "messageType",
+                        "historicalImport",
                         "parentMessageId",
                         "threadRootId",
                         "userId",
@@ -13294,6 +13306,9 @@
                             "nullable": true,
                             "type": "string"
                           },
+                          "historicalImport": {
+                            "type": "boolean"
+                          },
                           "id": {
                             "type": "string"
                           },
@@ -13345,6 +13360,7 @@
                           "id",
                           "roomId",
                           "messageType",
+                          "historicalImport",
                           "parentMessageId",
                           "threadRootId",
                           "userId",
@@ -41842,6 +41858,9 @@
                             "nullable": true,
                             "type": "string"
                           },
+                          "historicalImport": {
+                            "type": "boolean"
+                          },
                           "id": {
                             "type": "string"
                           },
@@ -41893,6 +41912,7 @@
                           "id",
                           "roomId",
                           "messageType",
+                          "historicalImport",
                           "parentMessageId",
                           "threadRootId",
                           "userId",

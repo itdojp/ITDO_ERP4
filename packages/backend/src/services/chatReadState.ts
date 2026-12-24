@@ -96,7 +96,12 @@ export async function markChatAsRead(options: MarkChatAsReadInput) {
             roomId: options.roomId,
             deletedAt: null,
           },
-          select: { id: true, createdAt: true, activitySequence: true, historicalImport: true },
+          select: {
+            id: true,
+            createdAt: true,
+            activitySequence: true,
+            historicalImport: true,
+          },
         })
       : null;
     if (highWaterMessageId) {
