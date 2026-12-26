@@ -1,4 +1,4 @@
-import { nativeReadBoundaryFixture } from './room-chat/readBoundaryEligibilityTestFixture';
+import { nativeReadBoundaryFixture } from '../test/readBoundaryEligibilityTestFixture';
 import {
   act,
   cleanup,
