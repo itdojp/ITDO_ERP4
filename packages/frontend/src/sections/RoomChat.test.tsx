@@ -1,3 +1,4 @@
+import { nativeReadBoundaryFixture } from './room-chat/readBoundaryEligibilityTestFixture';
 import {
   act,
   cleanup,
@@ -202,6 +203,8 @@ function installApiMock(options: RoomChatApiMockOptions) {
 
   vi.mocked(api).mockImplementation(
     async (path: string, init?: RequestInit) => {
+      const eligibility = nativeReadBoundaryFixture(path, init);
+      if (eligibility) return eligibility as never;
       const url = new URL(path, 'http://localhost');
       const method = (init?.method ?? 'GET').toUpperCase();
 

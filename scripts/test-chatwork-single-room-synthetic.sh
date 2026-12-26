@@ -9,8 +9,8 @@ set -euo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 # One narrow follow-up to the completed native synthetic-room pilot.
 read -r head_commit parent_commit extra_parent <<< "$(git -C "$root" rev-list --parents -n 1 HEAD)"
-[[ "$parent_commit" == 992578b63f860269e82f4c9d501fa626f20e6b3c && -z "$extra_parent" ]]
-expected_followup_diff=$'M\tdocs/api/openapi.json\nM\tpackages/backend/src/adapters/chat/prismaImportTransaction.ts\nM\tpackages/backend/src/services/chatReadState.ts\nM\tscripts/test-chatwork-single-room-synthetic.sh'
+[[ "$parent_commit" == 4f9590547f38c5aab0469c5df2280ce4d49bee6a && -z "$extra_parent" ]]
+expected_followup_diff=$'A\tpackages/backend/test/chatReadBoundaryEligibilityRoutes.test.js\nA\tpackages/frontend/src/sections/room-chat/readBoundaryEligibilityTestFixture.ts\nM\tdocs/api/openapi.json\nM\tpackages/backend/scripts/chatwork-native-import-synthetic.mjs\nM\tpackages/backend/src/adapters/chat/prismaChatThreadAdapter.ts\nM\tpackages/backend/src/application/chat/chatThreadPorts.ts\nM\tpackages/backend/src/routes/chatRooms.ts\nM\tpackages/backend/src/routes/chatThreadResponses.ts\nM\tpackages/backend/src/routes/chatThreadSchemas.ts\nM\tpackages/backend/test/chatThreadResponses.test.js\nM\tpackages/backend/test/prismaChatThreadAdapter.test.js\nM\tpackages/frontend/src/sections/RoomChat.test.tsx\nM\tpackages/frontend/src/sections/room-chat/ChatThreadPanel.test.tsx\nM\tpackages/frontend/src/sections/room-chat/roomChatApi.test.ts\nM\tpackages/frontend/src/sections/room-chat/roomChatApi.ts\nM\tpackages/frontend/src/sections/room-chat/roomChatModel.test.ts\nM\tpackages/frontend/src/sections/room-chat/roomChatModel.ts\nM\tpackages/frontend/src/sections/room-chat/useRoomChatMessages.test.tsx\nM\tpackages/frontend/src/sections/room-chat/useRoomChatMessages.ts\nM\tpackages/frontend/src/sections/room-chat/useRoomChatThread.ts\nM\tscripts/test-chatwork-single-room-synthetic.sh'
 [[ "$(git -C "$root" diff --name-status --no-renames "$parent_commit" "$head_commit" | LC_ALL=C sort)" == "$expected_followup_diff" ]]
 tmp=$(mktemp -d "${RUNNER_TEMP:?}/erp4-synthetic-room.XXXXXXXX")
 cid=''

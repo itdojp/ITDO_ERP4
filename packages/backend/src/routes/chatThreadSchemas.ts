@@ -67,7 +67,6 @@ const messageProperties = {
   id: Type.String(),
   roomId: Type.String(),
   messageType: Type.Literal('text'),
-  historicalImport: Type.Boolean(),
   parentMessageId: nullableString,
   threadRootId: nullableString,
   userId: Type.String(),
@@ -143,6 +142,30 @@ export const chatKnowledgeShareSummaryListResponseSchema = Type.Object(
         },
         { additionalProperties: false },
       ),
+    ),
+  },
+  { additionalProperties: false },
+);
+
+export const chatReadBoundaryEligibilityBodySchema = Type.Object(
+  {
+    messageIds: Type.Array(Type.String({ minLength: 1, maxLength: 200 }), {
+      minItems: 1,
+      maxItems: 100,
+      uniqueItems: true,
+    }),
+  },
+  { additionalProperties: false },
+);
+
+export const chatReadBoundaryEligibilityResponseSchema = Type.Object(
+  {
+    items: Type.Array(
+      Type.Object(
+        { messageId: Type.String(), readBoundaryEligible: Type.Boolean() },
+        { additionalProperties: false },
+      ),
+      { minItems: 1, maxItems: 100 },
     ),
   },
   { additionalProperties: false },

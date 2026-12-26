@@ -656,6 +656,68 @@ export function createPrismaChatThreadRepository(
         { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
       );
     },
+    async listReadBoundaryEligibility(input) {
+      if (
+        input.messageIds.length === 0 ||
+        input.messageIds.length > 100 ||
+        new Set(input.messageIds).size !== input.messageIds.length
+      ) {
+        return null;
+      }
+      return client.$transaction(
+        async (tx) => {
+          const access = await ensureChatRoomContentAccess({
+            roomId: input.roomId,
+            userId: input.actor.userId,
+            roles: input.actor.roles,
+            projectIds: input.actor.projectIds,
+            groupIds: input.actor.groupIds,
+            groupAccountIds: input.actor.groupAccountIds,
+            accessLevel: 'read',
+            client: tx as unknown as typeof prisma,
+          });
+          if (!access.ok) return null;
+          if (
+            !(await hasActiveChatProject({
+              room: access.room,
+              client: tx as unknown as typeof prisma,
+            }))
+          ) {
+            return null;
+          }
+
+          const rows = await tx.chatMessage.findMany({
+            where: {
+              roomId: access.room.id,
+              id: { in: input.messageIds },
+              messageType: 'text',
+            },
+            select: {
+              id: true,
+              historicalImport: true,
+              deletedAt: true,
+            },
+          });
+          const byId = new Map(
+            rows.map((row) => [
+              row.id,
+              row.historicalImport === false && row.deletedAt === null,
+            ]),
+          );
+          if (
+            byId.size !== input.messageIds.length ||
+            input.messageIds.some((id) => !byId.has(id))
+          ) {
+            return null;
+          }
+          return input.messageIds.map((messageId) => ({
+            messageId,
+            readBoundaryEligible: byId.get(messageId) === true,
+          }));
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+      );
+    },
     async withReadSnapshot(operation) {
       return client.$transaction(
         async (tx) => operation(createSnapshotRepository(tx)),

@@ -945,3 +945,109 @@ test('thread snapshot rejects an inactive project before root/share hydration', 
   assert.equal(result, null);
   assert.deepEqual(calls, ['identity', 'roomAcl', 'activeProject']);
 });
+
+test('read boundary eligibility uses one scoped metadata query in an ACL snapshot', async () => {
+  const calls = [];
+  const rows = [
+    { id: 'history', historicalImport: true, deletedAt: null },
+    { id: 'deleted', historicalImport: false, deletedAt: now },
+    { id: 'live', historicalImport: false, deletedAt: null },
+  ];
+  const tx = {
+    chatRoom: {
+      async findUnique() {
+        calls.push('roomAcl');
+        return {
+          id: 'room-1',
+          type: 'company',
+          projectId: null,
+          isOfficial: true,
+          groupId: null,
+          viewerGroupIds: null,
+          posterGroupIds: null,
+          deletedAt: null,
+          allowExternalUsers: false,
+        };
+      },
+    },
+    chatMessage: {
+      async findMany(input) {
+        calls.push(input);
+        return rows;
+      },
+    },
+  };
+  const repository = createPrismaChatThreadRepository({
+    async $transaction(operation, options) {
+      assert.equal(options.isolationLevel, 'RepeatableRead');
+      return operation(tx);
+    },
+  });
+  const input = {
+    roomId: 'room-1',
+    actor,
+    messageIds: ['live', 'history', 'deleted'],
+  };
+  assert.deepEqual(await repository.listReadBoundaryEligibility(input), [
+    { messageId: 'live', readBoundaryEligible: true },
+    { messageId: 'history', readBoundaryEligible: false },
+    { messageId: 'deleted', readBoundaryEligible: false },
+  ]);
+  assert.deepEqual(calls, [
+    'roomAcl',
+    {
+      where: {
+        roomId: 'room-1',
+        id: { in: input.messageIds },
+        messageType: 'text',
+      },
+      select: { id: true, historicalImport: true, deletedAt: true },
+    },
+  ]);
+  rows.pop();
+  assert.equal(await repository.listReadBoundaryEligibility(input), null);
+  assert.equal(
+    await repository.listReadBoundaryEligibility({
+      ...input,
+      messageIds: ['live', 'live'],
+    }),
+    null,
+  );
+});
+
+test('read boundary eligibility stops before message lookup for inaccessible room/project', async () => {
+  for (const room of [
+    null,
+    {
+      id: 'room-1',
+      type: 'project',
+      projectId: 'project-1',
+      isOfficial: true,
+      groupId: null,
+      viewerGroupIds: null,
+      posterGroupIds: null,
+      deletedAt: null,
+      allowExternalUsers: false,
+    },
+  ]) {
+    const repository = createPrismaChatThreadRepository({
+      async $transaction(operation) {
+        return operation({
+          chatRoom: { findUnique: async () => room },
+          project: { findFirst: async () => null },
+          chatMessage: {
+            findMany: async () => assert.fail('inaccessible message lookup'),
+          },
+        });
+      },
+    });
+    assert.equal(
+      await repository.listReadBoundaryEligibility({
+        roomId: 'room-1',
+        actor,
+        messageIds: ['live'],
+      }),
+      null,
+    );
+  }
+});

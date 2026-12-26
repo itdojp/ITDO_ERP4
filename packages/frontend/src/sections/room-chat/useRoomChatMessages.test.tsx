@@ -1,3 +1,4 @@
+import { nativeReadBoundaryFixture } from './readBoundaryEligibilityTestFixture';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useRoomChatMessages } from './useRoomChatMessages';
@@ -70,6 +71,8 @@ describe('useRoomChatMessages', () => {
 
   it('loads messages, unread state, and marks the selected room as read', async () => {
     api.mockImplementation(async (path: string, init?: RequestInit) => {
+      const eligibility = nativeReadBoundaryFixture(path, init);
+      if (eligibility) return eligibility;
       const url = new URL(path, 'http://localhost');
       const method = (init?.method ?? 'GET').toUpperCase();
       if (url.pathname === '/chat-rooms/room-1/messages') {
@@ -118,6 +121,39 @@ describe('useRoomChatMessages', () => {
     });
   });
 
+  it.each([
+    { items: [] },
+    { items: [{ messageId: 'history', readBoundaryEligible: false }] },
+  ])(
+    'never sends /read on incomplete or history-only metadata %#',
+    async (eligibility) => {
+      api.mockImplementation(async (path: string) => {
+        const url = new URL(path, 'http://localhost');
+        if (url.pathname.endsWith('/messages'))
+          return { items: [message('history', 'room-1')] };
+        if (url.pathname.endsWith('/unread'))
+          return { unreadCount: 3, lastReadAt: null };
+        if (url.pathname.endsWith('/read-boundary-eligibility'))
+          return eligibility;
+        throw new Error('unexpected request');
+      });
+      const { result } = renderHook(() =>
+        useRoomChatMessages({
+          roomId: 'room-1',
+          filterQuery: '',
+          filterTag: '',
+        }),
+      );
+      await act(async () => {
+        await result.current.loadMessages();
+      });
+      expect(result.current.items).toEqual([message('history', 'room-1')]);
+      expect(
+        api.mock.calls.some(([path]) => String(path).endsWith('/read')),
+      ).toBe(false);
+    },
+  );
+
   it('validates short filter queries before issuing a message request', async () => {
     const { result } = renderHook(() =>
       useRoomChatMessages({
@@ -137,7 +173,9 @@ describe('useRoomChatMessages', () => {
   });
 
   it('does not advance the read boundary when no message was displayed', async () => {
-    api.mockImplementation(async (path: string) => {
+    api.mockImplementation(async (path: string, init?: RequestInit) => {
+      const eligibility = nativeReadBoundaryFixture(path, init);
+      if (eligibility) return eligibility;
       const url = new URL(path, 'http://localhost');
       if (url.pathname.endsWith('/messages')) return { items: [] };
       if (url.pathname.endsWith('/unread')) {
@@ -161,7 +199,9 @@ describe('useRoomChatMessages', () => {
   });
 
   it('does not guess a read boundary from same-millisecond random IDs', async () => {
-    api.mockImplementation(async (path: string) => {
+    api.mockImplementation(async (path: string, init?: RequestInit) => {
+      const eligibility = nativeReadBoundaryFixture(path, init);
+      if (eligibility) return eligibility;
       const url = new URL(path, 'http://localhost');
       if (url.pathname.endsWith('/messages')) {
         return {
@@ -194,6 +234,8 @@ describe('useRoomChatMessages', () => {
     const room1 = deferred<{ items: ReturnType<typeof message>[] }>();
     const room2 = deferred<{ items: ReturnType<typeof message>[] }>();
     api.mockImplementation((path: string, init?: RequestInit) => {
+      const eligibility = nativeReadBoundaryFixture(path, init);
+      if (eligibility) return eligibility;
       const url = new URL(path, 'http://localhost');
       const method = (init?.method ?? 'GET').toUpperCase();
       if (url.pathname === '/chat-rooms/room-1/messages') return room1.promise;
@@ -266,7 +308,9 @@ describe('useRoomChatMessages', () => {
       lastReadAt: string | null;
     }>();
     let unreadCalls = 0;
-    api.mockImplementation((path: string) => {
+    api.mockImplementation((path: string, init?: RequestInit) => {
+      const eligibility = nativeReadBoundaryFixture(path, init);
+      if (eligibility) return eligibility;
       const url = new URL(path, 'http://localhost');
       if (!url.pathname.endsWith('/unread')) {
         throw new Error(`Unhandled api path: ${path}`);
@@ -298,6 +342,8 @@ describe('useRoomChatMessages', () => {
 
   it('does not expose the previous room unread state while the selected room is changing', async () => {
     api.mockImplementation(async (path: string, init?: RequestInit) => {
+      const eligibility = nativeReadBoundaryFixture(path, init);
+      if (eligibility) return eligibility;
       const url = new URL(path, 'http://localhost');
       const method = (init?.method ?? 'GET').toUpperCase();
       if (url.pathname === '/chat-rooms/room-1/messages') {
@@ -359,6 +405,8 @@ describe('useRoomChatMessages', () => {
   it('clears the pre-read unread state when the post-read unread request is unavailable but room access remains', async () => {
     let unreadCalls = 0;
     api.mockImplementation(async (path: string, init?: RequestInit) => {
+      const eligibility = nativeReadBoundaryFixture(path, init);
+      if (eligibility) return eligibility;
       const url = new URL(path, 'http://localhost');
       const method = (init?.method ?? 'GET').toUpperCase();
       if (url.pathname.endsWith('/messages')) {
@@ -408,6 +456,8 @@ describe('useRoomChatMessages', () => {
     const pending = deferred<{ items: ReturnType<typeof message>[] }>();
     let signal: AbortSignal | undefined;
     api.mockImplementation((path: string, init?: RequestInit) => {
+      const eligibility = nativeReadBoundaryFixture(path, init);
+      if (eligibility) return eligibility;
       const url = new URL(path, 'http://localhost');
       if (url.pathname.endsWith('/messages')) {
         signal = init?.signal ?? undefined;
@@ -435,6 +485,8 @@ describe('useRoomChatMessages', () => {
     const pending = deferred<{ items: ReturnType<typeof message>[] }>();
     let signal: AbortSignal | undefined;
     api.mockImplementation((path: string, init?: RequestInit) => {
+      const eligibility = nativeReadBoundaryFixture(path, init);
+      if (eligibility) return eligibility;
       const url = new URL(path, 'http://localhost');
       if (url.pathname.endsWith('/messages')) {
         signal = init?.signal ?? undefined;
@@ -517,6 +569,8 @@ describe('useRoomChatMessages', () => {
     const accessCheck = deferred<{ items: ReturnType<typeof message>[] }>();
     let messageReads = 0;
     api.mockImplementation((path: string, init?: RequestInit) => {
+      const eligibility = nativeReadBoundaryFixture(path, init);
+      if (eligibility) return eligibility;
       const url = new URL(path, 'http://localhost');
       const method = (init?.method ?? 'GET').toUpperCase();
       if (url.pathname.endsWith('/messages')) {
@@ -566,6 +620,8 @@ describe('useRoomChatMessages', () => {
     async (_phase, failingUnreadCall, status) => {
       let unreadCalls = 0;
       api.mockImplementation(async (path: string, init?: RequestInit) => {
+        const eligibility = nativeReadBoundaryFixture(path, init);
+        if (eligibility) return eligibility;
         const url = new URL(path, 'http://localhost');
         const method = (init?.method ?? 'GET').toUpperCase();
         if (url.pathname.endsWith('/messages')) {

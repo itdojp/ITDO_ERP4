@@ -1,3 +1,4 @@
+import { nativeReadBoundaryFixture } from './readBoundaryEligibilityTestFixture';
 import {
   act,
   cleanup,
@@ -248,6 +249,8 @@ describe('ChatThreadPanel', () => {
       lastReplyAt: '2026-08-09T00:02:00.000Z',
     };
     api.mockImplementation(async (path: string, init?: RequestInit) => {
+      const eligibility = nativeReadBoundaryFixture(path, init);
+      if (eligibility) return eligibility;
       const url = new URL(path, 'http://localhost');
       if (url.pathname === '/chat-rooms/room-1/mention-candidates') return {};
       if (url.pathname === '/chat-messages/reply-1/thread') return initial;
@@ -306,7 +309,9 @@ describe('ChatThreadPanel', () => {
   });
 
   it('keeps the read boundary before the newest timestamp while another reply page exists', async () => {
-    api.mockImplementation(async (path: string) => {
+    api.mockImplementation(async (path: string, init?: RequestInit) => {
+      const eligibility = nativeReadBoundaryFixture(path, init);
+      if (eligibility) return eligibility;
       const url = new URL(path, 'http://localhost');
       if (url.pathname === '/chat-rooms/room-1/mention-candidates') return {};
       if (url.pathname.endsWith('/thread')) {
@@ -338,6 +343,8 @@ describe('ChatThreadPanel', () => {
     const onMessageDeleted = vi.fn();
     let current = thread();
     api.mockImplementation(async (path: string, init?: RequestInit) => {
+      const eligibility = nativeReadBoundaryFixture(path, init);
+      if (eligibility) return eligibility;
       const url = new URL(path, 'http://localhost');
       if (url.pathname === '/chat-rooms/room-1/mention-candidates') return {};
       if (url.pathname.endsWith('/thread')) return current;
@@ -453,7 +460,9 @@ describe('ChatThreadPanel', () => {
 
   it('shows a deleted-root placeholder, disables reply creation, and closes with Escape', async () => {
     const onClose = vi.fn();
-    api.mockImplementation(async (path: string) => {
+    api.mockImplementation(async (path: string, init?: RequestInit) => {
+      const eligibility = nativeReadBoundaryFixture(path, init);
+      if (eligibility) return eligibility;
       const url = new URL(path, 'http://localhost');
       if (url.pathname === '/chat-rooms/room-1/mention-candidates') return {};
       if (url.pathname.endsWith('/thread'))
@@ -477,7 +486,9 @@ describe('ChatThreadPanel', () => {
 
   it('keeps the panel open when a nested combobox consumes Escape', async () => {
     const onClose = vi.fn();
-    api.mockImplementation(async (path: string) => {
+    api.mockImplementation(async (path: string, init?: RequestInit) => {
+      const eligibility = nativeReadBoundaryFixture(path, init);
+      if (eligibility) return eligibility;
       const url = new URL(path, 'http://localhost');
       if (url.pathname === '/chat-rooms/room-1/mention-candidates') return {};
       if (url.pathname.endsWith('/thread')) return thread();
@@ -530,6 +541,8 @@ describe('ChatThreadPanel', () => {
     };
     let threadReads = 0;
     api.mockImplementation(async (path: string, init?: RequestInit) => {
+      const eligibility = nativeReadBoundaryFixture(path, init);
+      if (eligibility) return eligibility;
       const url = new URL(path, 'http://localhost');
       if (url.pathname === '/chat-rooms/room-1/mention-candidates') return {};
       if (url.pathname.endsWith('/thread')) {
@@ -570,7 +583,9 @@ describe('ChatThreadPanel', () => {
   });
 
   it('requires at least one acknowledgement recipient before posting a thread ack reply', async () => {
-    api.mockImplementation(async (path: string) => {
+    api.mockImplementation(async (path: string, init?: RequestInit) => {
+      const eligibility = nativeReadBoundaryFixture(path, init);
+      if (eligibility) return eligibility;
       const url = new URL(path, 'http://localhost');
       if (url.pathname === '/chat-rooms/room-1/mention-candidates') return {};
       if (url.pathname.endsWith('/thread')) return thread();
@@ -648,6 +663,8 @@ describe('ChatThreadPanel', () => {
         lastReplyAt: '2026-08-09T00:02:00.000Z',
       };
       api.mockImplementation(async (path: string, init?: RequestInit) => {
+        const eligibility = nativeReadBoundaryFixture(path, init);
+        if (eligibility) return eligibility;
         const url = new URL(path, 'http://localhost');
         if (url.pathname === '/chat-rooms/room-1/mention-candidates') return {};
         if (url.pathname === '/chat-messages/reply-1/thread') return initial;
@@ -705,6 +722,8 @@ describe('ChatThreadPanel', () => {
       resolveDelete = resolve;
     });
     api.mockImplementation(async (path: string, init?: RequestInit) => {
+      const eligibility = nativeReadBoundaryFixture(path, init);
+      if (eligibility) return eligibility;
       const url = new URL(path, 'http://localhost');
       if (url.pathname === '/chat-rooms/room-1/mention-candidates') return {};
       if (url.pathname.endsWith('/thread')) return current;
@@ -772,6 +791,8 @@ describe('ChatThreadPanel', () => {
     });
     let firstPageReads = 0;
     api.mockImplementation(async (path: string, init?: RequestInit) => {
+      const eligibility = nativeReadBoundaryFixture(path, init);
+      if (eligibility) return eligibility;
       const url = new URL(path, 'http://localhost');
       if (url.pathname === '/chat-rooms/room-1/mention-candidates') return {};
       if (url.pathname.endsWith('/thread') && url.searchParams.has('cursor')) {
@@ -844,6 +865,8 @@ describe('ChatThreadPanel', () => {
     });
     const initial = { ...thread(), nextCursor: 'page-2' };
     api.mockImplementation(async (path: string, init?: RequestInit) => {
+      const eligibility = nativeReadBoundaryFixture(path, init);
+      if (eligibility) return eligibility;
       const url = new URL(path, 'http://localhost');
       if (url.pathname === '/chat-rooms/room-1/mention-candidates') return {};
       if (url.pathname.endsWith('/thread')) return initial;
@@ -893,6 +916,8 @@ describe('ChatThreadPanel', () => {
     });
     const initial = { ...thread(), nextCursor: 'page-2' };
     api.mockImplementation((path: string, init?: RequestInit) => {
+      const eligibility = nativeReadBoundaryFixture(path, init);
+      if (eligibility) return eligibility;
       const url = new URL(path, 'http://localhost');
       if (url.pathname === '/chat-rooms/room-1/mention-candidates') {
         return Promise.resolve({});
@@ -948,6 +973,8 @@ describe('ChatThreadPanel', () => {
       .spyOn(console, 'error')
       .mockImplementation(() => undefined);
     api.mockImplementation(async (path: string, init?: RequestInit) => {
+      const eligibility = nativeReadBoundaryFixture(path, init);
+      if (eligibility) return eligibility;
       const url = new URL(path, 'http://localhost');
       if (url.pathname === '/chat-rooms/room-1/mention-candidates') return {};
       if (url.pathname.endsWith('/thread')) {
@@ -1034,6 +1061,8 @@ describe('ChatThreadPanel', () => {
       });
       let threadReads = 0;
       api.mockImplementation(async (path: string, init?: RequestInit) => {
+        const eligibility = nativeReadBoundaryFixture(path, init);
+        if (eligibility) return eligibility;
         const url = new URL(path, 'http://localhost');
         if (url.pathname === '/chat-rooms/room-1/mention-candidates') return {};
         if (url.pathname.endsWith('/thread')) {
@@ -1128,6 +1157,8 @@ describe('ChatThreadPanel', () => {
       });
       let threadReads = 0;
       api.mockImplementation(async (path: string, init?: RequestInit) => {
+        const eligibility = nativeReadBoundaryFixture(path, init);
+        if (eligibility) return eligibility;
         const url = new URL(path, 'http://localhost');
         if (url.pathname === '/chat-rooms/room-1/mention-candidates') return {};
         if (url.pathname.endsWith('/thread')) {
@@ -1183,7 +1214,9 @@ describe('ChatThreadPanel', () => {
     const consoleError = vi
       .spyOn(console, 'error')
       .mockImplementation(() => undefined);
-    api.mockImplementation(async (path: string) => {
+    api.mockImplementation(async (path: string, init?: RequestInit) => {
+      const eligibility = nativeReadBoundaryFixture(path, init);
+      if (eligibility) return eligibility;
       const url = new URL(path, 'http://localhost');
       if (url.pathname === '/chat-rooms/room-1/mention-candidates') return {};
       if (url.pathname.endsWith('/thread')) {
@@ -1218,7 +1251,9 @@ describe('ChatThreadPanel', () => {
     const consoleError = vi
       .spyOn(console, 'error')
       .mockImplementation(() => undefined);
-    api.mockImplementation(async (path: string) => {
+    api.mockImplementation(async (path: string, init?: RequestInit) => {
+      const eligibility = nativeReadBoundaryFixture(path, init);
+      if (eligibility) return eligibility;
       const url = new URL(path, 'http://localhost');
       if (url.pathname === '/chat-rooms/room-1/mention-candidates') return {};
       if (url.pathname.endsWith('/thread')) {
@@ -1257,6 +1292,8 @@ describe('ChatThreadPanel', () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     api.mockImplementation(async (path: string, init?: RequestInit) => {
+      const eligibility = nativeReadBoundaryFixture(path, init);
+      if (eligibility) return eligibility;
       const url = new URL(path, 'http://localhost');
       if (url.pathname === '/chat-rooms/room-1/mention-candidates') return {};
       if (url.pathname.endsWith('/thread')) {
@@ -1313,6 +1350,8 @@ describe('ChatThreadPanel', () => {
       resolveReaction = resolve;
     });
     api.mockImplementation(async (path: string, init?: RequestInit) => {
+      const eligibility = nativeReadBoundaryFixture(path, init);
+      if (eligibility) return eligibility;
       const url = new URL(path, 'http://localhost');
       if (url.pathname === '/chat-rooms/room-1/mention-candidates') return {};
       if (url.pathname.endsWith('/thread')) return thread();
@@ -1376,6 +1415,8 @@ describe('ChatThreadPanel', () => {
       resolveThread = resolve;
     });
     api.mockImplementation((path: string, init?: RequestInit) => {
+      const eligibility = nativeReadBoundaryFixture(path, init);
+      if (eligibility) return eligibility;
       const url = new URL(path, 'http://localhost');
       if (url.pathname === '/chat-rooms/room-1/mention-candidates') {
         return Promise.resolve({});
@@ -1413,6 +1454,8 @@ describe('ChatThreadPanel', () => {
       createdAt: '2026-08-09T00:02:00.000Z',
     });
     api.mockImplementation(async (path: string, init?: RequestInit) => {
+      const eligibility = nativeReadBoundaryFixture(path, init);
+      if (eligibility) return eligibility;
       const url = new URL(path, 'http://localhost');
       if (url.pathname === '/chat-rooms/room-1/mention-candidates') return {};
       if (url.pathname.endsWith('/thread')) return thread();
@@ -1464,6 +1507,8 @@ describe('ChatThreadPanel', () => {
     const onAccessCheckRequired = vi.fn().mockResolvedValue(true);
     let threadReads = 0;
     api.mockImplementation(async (path: string, init?: RequestInit) => {
+      const eligibility = nativeReadBoundaryFixture(path, init);
+      if (eligibility) return eligibility;
       const url = new URL(path, 'http://localhost');
       if (url.pathname === '/chat-rooms/room-1/mention-candidates') return {};
       if (url.pathname.endsWith('/thread')) {
@@ -1518,6 +1563,8 @@ describe('ChatThreadPanel', () => {
       const onAccessCheckRequired = vi.fn().mockResolvedValue(roomReadable);
       let threadReads = 0;
       api.mockImplementation(async (path: string, init?: RequestInit) => {
+        const eligibility = nativeReadBoundaryFixture(path, init);
+        if (eligibility) return eligibility;
         const url = new URL(path, 'http://localhost');
         if (url.pathname === '/chat-rooms/room-1/mention-candidates') return {};
         if (url.pathname.endsWith('/thread')) {
@@ -1568,6 +1615,8 @@ describe('ChatThreadPanel', () => {
         .spyOn(console, 'error')
         .mockImplementation(() => undefined);
       api.mockImplementation(async (path: string, init?: RequestInit) => {
+        const eligibility = nativeReadBoundaryFixture(path, init);
+        if (eligibility) return eligibility;
         const url = new URL(path, 'http://localhost');
         if (url.pathname === '/chat-rooms/room-1/mention-candidates') return {};
         if (url.pathname.endsWith('/thread')) return thread();

@@ -25,7 +25,6 @@ export type ChatMessage = {
   id: string;
   roomId: string;
   messageType: 'text';
-  historicalImport?: boolean;
   parentMessageId: string | null;
   threadRootId: string | null;
   userId: string;
@@ -392,9 +391,6 @@ export function normalizeChatMessage(value: unknown): ChatMessage | null {
   if (message.messageType !== undefined && message.messageType !== 'text') {
     return null;
   }
-  if (message.historicalImport !== undefined && typeof message.historicalImport !== 'boolean') {
-    return null;
-  }
   const deleted = booleanValue(message.deleted) || message.deletedAt != null;
   if (!deleted && typeof message.body !== 'string') return null;
   const deletedReason =
@@ -442,9 +438,6 @@ export function normalizeChatMessage(value: unknown): ChatMessage | null {
     deletedAt: nullableStringValue(message.deletedAt),
     deletedReason,
   };
-  if (typeof message.historicalImport === 'boolean') {
-    normalized.historicalImport = message.historicalImport;
-  }
   if ('replyCount' in message) {
     normalized.replyCount = finiteNonNegativeInteger(message.replyCount);
   }
@@ -530,10 +523,31 @@ export function normalizeChatThread(value: unknown): ChatThread | null {
   };
 }
 
+export function visibleReadBoundaryMessageIds(
+  messages: ChatMessage[],
+): string[] {
+  const ids = messages
+    .filter(
+      (message) =>
+        !message.deleted && Number.isFinite(Date.parse(message.createdAt)),
+    )
+    .map((message) => message.id);
+  if (new Set(ids).size !== ids.length)
+    throw new Error('Duplicate visible message identity');
+  return ids;
+}
+
 export function newestVisibleMessageBoundary(
   messages: ChatMessage[],
+  eligibility: ReadonlyMap<string, boolean>,
   options?: { excludeNewestTimestamp?: boolean },
 ) {
+  const ids = visibleReadBoundaryMessageIds(messages);
+  if (
+    eligibility.size !== ids.length ||
+    ids.some((id) => typeof eligibility.get(id) !== 'boolean')
+  )
+    return null;
   const byTimestamp = new Map<number, ChatMessage[]>();
   for (const message of messages) {
     if (message.deleted) continue;
@@ -557,9 +571,11 @@ export function newestVisibleMessageBoundary(
   // A late-imported historical message has no read boundary. Apply the
   // pagination guard to the visible timestamp groups before filtering.
   const eligible = candidates.map(([, atTimestamp]) =>
-    atTimestamp.filter((message) => !message.historicalImport),
+    atTimestamp.filter((message) => eligibility.get(message.id) === true),
   );
-  const selected = eligible.find((atTimestamp) => atTimestamp.length === 1)?.[0];
+  const selected = eligible.find(
+    (atTimestamp) => atTimestamp.length === 1,
+  )?.[0];
   return selected
     ? { through: selected.createdAt, throughMessageId: selected.id }
     : null;

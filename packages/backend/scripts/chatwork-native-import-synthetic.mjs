@@ -97,10 +97,20 @@ export async function checkNativeImport({phase,prisma,app,root}) {
     const stateBefore=(await snapshot()).state;
     const result=json(await req('GET','/chat-rooms/'+roomId+'/messages?limit=20',viewerId));
     const record=result.items.find(x=>x.id===id);
-    assert.equal(record?.historicalImport,true);
+    assert.equal(Object.hasOwn(record??{},'historicalImport'),false);
     assert.equal(record?.body,marker);
     const thread=json(await req('GET','/chat-messages/'+id+'/thread?limit=20',viewerId));
-    assert.equal(thread.root.id,id);assert.equal(thread.root.historicalImport,true);
+    assert.equal(thread.root.id,id);assert.equal(Object.hasOwn(thread.root,'historicalImport'),false);
+    const eligibility=json(await req('POST','/chat-rooms/'+roomId+'/read-boundary-eligibility',viewerId,
+      {messageIds:[id,'synthetic-native-read','synthetic-native-unread']}));
+    assert.deepEqual(eligibility.items,[{messageId:id,readBoundaryEligible:false},
+      {messageId:'synthetic-native-read',readBoundaryEligible:true},
+      {messageId:'synthetic-native-unread',readBoundaryEligible:true}]);
+    const noAccess=await req('POST','/chat-rooms/'+roomId+'/read-boundary-eligibility',outsiderId,{messageIds:[id]});
+    assert.equal(noAccess.statusCode,404);
+    const incomplete=await req('POST','/chat-rooms/'+roomId+'/read-boundary-eligibility',viewerId,
+      {messageIds:[id,'synthetic-missing']});
+    assert.equal(incomplete.statusCode,404);
     const searchUrl='/chat-messages/search?q='+marker+'&limit=20';
     const search=json(await req('GET',searchUrl,viewerId));
     assert.deepEqual(search.items.map(x=>x.id),[id]);

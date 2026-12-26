@@ -171,6 +171,11 @@ export type ChatThreadRepository = {
     actor: ChatThreadActor;
     messageIds: string[];
   }): Promise<ChatKnowledgeShareMessageSummary[] | null>;
+  listReadBoundaryEligibility(input: {
+    roomId: string;
+    actor: ChatThreadActor;
+    messageIds: string[];
+  }): Promise<{ messageId: string; readBoundaryEligible: boolean }[] | null>;
   withReadSnapshot<T>(
     operation: (repository: ChatThreadSnapshotRepository) => Promise<T>,
   ): Promise<T>;

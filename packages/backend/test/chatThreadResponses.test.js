@@ -46,7 +46,6 @@ test('thread response exposes only the explicit additive topology contract', () 
     'deleted',
     'deletedAt',
     'deletedReason',
-    'historicalImport',
     'id',
     'mentions',
     'mentionsAll',
@@ -62,6 +61,13 @@ test('thread response exposes only the explicit additive topology contract', () 
   ]);
   assert.equal(response.createdAt, now.toISOString());
   assert.equal(Object.hasOwn(response, 'knowledgeShare'), false);
+  assert.equal(
+    Object.hasOwn(
+      chatThreadMessageResponse(message({ historicalImport: true })),
+      'historicalImport',
+    ),
+    false,
+  );
 });
 
 test('the dedicated summary response exposes only the compact posted/revoked allowlist while old responses stay unchanged', () => {
