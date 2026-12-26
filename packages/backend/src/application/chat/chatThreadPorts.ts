@@ -104,6 +104,7 @@ export type ChatThreadMessage = {
   id: string;
   roomId: string;
   messageType: 'text';
+  historicalImport: boolean;
   parentMessageId: string | null;
   threadRootId: string | null;
   userId: string;
@@ -170,6 +171,11 @@ export type ChatThreadRepository = {
     actor: ChatThreadActor;
     messageIds: string[];
   }): Promise<ChatKnowledgeShareMessageSummary[] | null>;
+  listReadBoundaryEligibility(input: {
+    roomId: string;
+    actor: ChatThreadActor;
+    messageIds: string[];
+  }): Promise<{ messageId: string; readBoundaryEligible: boolean }[] | null>;
   withReadSnapshot<T>(
     operation: (repository: ChatThreadSnapshotRepository) => Promise<T>,
   ): Promise<T>;

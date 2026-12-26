@@ -61,6 +61,8 @@ import {
   chatKnowledgeShareSummaryQuerySchema,
   chatKnowledgeShareSummaryListResponseSchema,
   chatMessageSearchSchema,
+  chatReadBoundaryEligibilityBodySchema,
+  chatReadBoundaryEligibilityResponseSchema,
   chatRoomReadStateSchema,
   chatRoomTimelineParamsSchema,
   chatRoomTimelineQuerySchema,
@@ -1032,6 +1034,106 @@ export async function registerChatRoomRoutes(app: FastifyInstance) {
       const items = await readRootTimeline(req, reply);
       if (!items) return;
       return { items: items.map(chatRootTimelineMessageResponse) };
+    },
+  );
+
+  // Independent, read-only metadata for the displayed messages; existing
+  // timeline/thread/POST reply response shapes remain unchanged.
+  app.post(
+    '/chat-rooms/:roomId/read-boundary-eligibility',
+    {
+      preHandler: requireRole(chatRoles),
+      bodyLimit: 256 * 1024,
+      schema: {
+        tags: ['chat'],
+        params: chatRoomTimelineParamsSchema,
+        body: chatReadBoundaryEligibilityBodySchema,
+        response: {
+          200: chatReadBoundaryEligibilityResponseSchema,
+          400: chatApiErrorResponseSchema,
+          403: chatApiErrorResponseSchema,
+          404: chatTimelineNotFoundResponseSchema,
+        },
+      },
+      // Reject before Ajv coercion/removal of unknown fields.
+      preValidation: async (req, reply) => {
+        const body = req.body;
+        if (
+          !body ||
+          typeof body !== 'object' ||
+          Array.isArray(body) ||
+          Object.keys(body).length !== 1 ||
+          !Object.prototype.hasOwnProperty.call(body, 'messageIds')
+        ) {
+          return reply.status(400).send({
+            error: {
+              code: 'INVALID_MESSAGE_IDS',
+              message:
+                'messageIds must contain 1 to 100 distinct valid identifiers',
+            },
+          });
+        }
+        const ids = (body as { messageIds: unknown }).messageIds;
+        if (
+          !Array.isArray(ids) ||
+          ids.length === 0 ||
+          ids.length > 100 ||
+          ids.some(
+            (id) =>
+              typeof id !== 'string' ||
+              id.trim() !== id ||
+              !isValidChatMessageId(id),
+          ) ||
+          new Set(ids).size !== ids.length
+        ) {
+          return reply.status(400).send({
+            error: {
+              code: 'INVALID_MESSAGE_IDS',
+              message:
+                'messageIds must contain 1 to 100 distinct valid identifiers',
+            },
+          });
+        }
+      },
+    },
+    async (req, reply) => {
+      const { roomId } = req.params as { roomId: string };
+      const { messageIds } = req.body as { messageIds: string[] };
+      const userId = requireUserId(reply, req.user?.userId);
+      if (typeof userId !== 'string') return;
+      const accessContext = readRoomAccessContext(req);
+      // The repository rechecks the same room/content ACL and active project
+      // in the same read transaction as the scoped ID lookup.
+      const rows = await prismaChatThreadRepository.listReadBoundaryEligibility(
+        {
+          roomId,
+          actor: {
+            userId,
+            roles: accessContext.roles,
+            projectIds: accessContext.projectIds,
+            groupIds: accessContext.groupIds,
+            groupAccountIds: accessContext.groupAccountIds,
+          },
+          messageIds,
+        },
+      );
+      const byId = new Map(rows?.map((row) => [row.messageId, row]));
+      if (
+        !rows ||
+        rows.length !== messageIds.length ||
+        byId.size !== messageIds.length ||
+        messageIds.some(
+          (id) => typeof byId.get(id)?.readBoundaryEligible !== 'boolean',
+        )
+      ) {
+        return reply.status(404).send({ error: 'not_found' });
+      }
+      return {
+        items: messageIds.map((messageId) => ({
+          messageId,
+          readBoundaryEligible: byId.get(messageId)!.readBoundaryEligible,
+        })),
+      };
     },
   );
 

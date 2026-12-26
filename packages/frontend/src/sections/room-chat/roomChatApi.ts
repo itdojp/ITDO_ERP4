@@ -7,6 +7,8 @@ import type {
   ChatThread,
 } from './roomChatModel';
 import {
+  newestVisibleMessageBoundary,
+  visibleReadBoundaryMessageIds,
   normalizeChatMessage,
   normalizeChatRoom,
   normalizeChatSearchItem,
@@ -261,6 +263,73 @@ export async function fetchRoomUnreadState(
     unreadCount: typeof res.unreadCount === 'number' ? res.unreadCount : 0,
     lastReadAt: typeof res.lastReadAt === 'string' ? res.lastReadAt : null,
   };
+}
+
+// Each batch must explicitly account for every requested ID. A stale or
+// incompatible API never implies that an unknown message is eligible.
+export async function fetchReadBoundaryEligibility(
+  roomId: string,
+  ids: readonly string[],
+  signal?: AbortSignal,
+): Promise<ReadonlyMap<string, boolean>> {
+  const results = new Map<string, boolean>();
+  if (new Set(ids).size !== ids.length)
+    throw new Error('Duplicate visible message identity');
+  for (let offset = 0; offset < ids.length; offset += 100) {
+    if (signal?.aborted) throw new Error('Read boundary request canceled');
+    const batch = ids.slice(offset, offset + 100);
+    const expected = new Set(batch);
+    const raw = await api<unknown>(
+      `/chat-rooms/${encodeURIComponent(roomId)}/read-boundary-eligibility`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ messageIds: batch }),
+        signal,
+      },
+    );
+    if (
+      !raw ||
+      typeof raw !== 'object' ||
+      Array.isArray(raw) ||
+      Object.keys(raw).length !== 1
+    )
+      throw new Error('Invalid read boundary response');
+    const items = (raw as { items?: unknown }).items;
+    if (!Array.isArray(items) || items.length !== batch.length)
+      throw new Error('Incomplete read boundary response');
+    for (const item of items) {
+      if (
+        !item ||
+        typeof item !== 'object' ||
+        Array.isArray(item) ||
+        Object.keys(item).length !== 2 ||
+        typeof item.messageId !== 'string' ||
+        !expected.delete(item.messageId) ||
+        typeof item.readBoundaryEligible !== 'boolean'
+      )
+        throw new Error('Invalid read boundary response');
+      results.set(item.messageId, item.readBoundaryEligible);
+    }
+    if (expected.size !== 0)
+      throw new Error('Incomplete read boundary response');
+  }
+  return results;
+}
+
+export async function resolveVisibleReadBoundary(
+  roomId: string,
+  messages: ChatMessage[],
+  options?: { excludeNewestTimestamp?: boolean },
+  signal?: AbortSignal,
+) {
+  if (messages.some((item) => item.roomId !== roomId))
+    throw new Error('Invalid visible message identity');
+  const ids = visibleReadBoundaryMessageIds(messages);
+  if (ids.length === 0) return null;
+  const eligibility = await fetchReadBoundaryEligibility(roomId, ids, signal);
+  if (signal?.aborted) return null;
+  return newestVisibleMessageBoundary(messages, eligibility, options);
 }
 
 export async function markRoomRead(roomId: string, boundary?: MessageBoundary) {

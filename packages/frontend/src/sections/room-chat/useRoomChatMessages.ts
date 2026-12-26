@@ -4,12 +4,9 @@ import {
   fetchRoomUnreadState,
   isUnavailableChatRequestFailure,
   markRoomRead,
+  resolveVisibleReadBoundary,
 } from './roomChatApi';
-import {
-  newestVisibleMessageBoundary,
-  pageSize,
-  type ChatMessage,
-} from './roomChatModel';
+import { pageSize, type ChatMessage } from './roomChatModel';
 
 export type LoadMessagesOptions = {
   append?: boolean;
@@ -126,13 +123,24 @@ export function useRoomChatMessages({
   );
 
   const markRead = useCallback(
-    async (targetRoomId: string, messages: ChatMessage[]) => {
-      const boundary = newestVisibleMessageBoundary(messages);
-      if (!boundary) return true;
+    async (
+      targetRoomId: string,
+      messages: ChatMessage[],
+      signal: AbortSignal,
+      isCurrentRequest: () => boolean,
+    ) => {
       try {
+        const boundary = await resolveVisibleReadBoundary(
+          targetRoomId,
+          messages,
+          undefined,
+          signal,
+        );
+        if (!isCurrentRequest() || !boundary) return true;
         await markRoomRead(targetRoomId, boundary);
         return true;
       } catch (error) {
+        if (!isCurrentRequest()) return true;
         if (isUnavailableChatRequestFailure(error)) {
           try {
             return (await onAccessUnavailable?.(targetRoomId)) === true;
@@ -231,7 +239,12 @@ export function useRoomChatMessages({
         if (!append && !options?.skipReadState) {
           await fetchUnreadState(targetRoomId, { signal: controller.signal });
           if (!isCurrentRequest()) return false;
-          const readAccessValid = await markRead(targetRoomId, fetched);
+          const readAccessValid = await markRead(
+            targetRoomId,
+            fetched,
+            controller.signal,
+            isCurrentRequest,
+          );
           if (!readAccessValid) {
             purgeRoomState(
               targetRoomId,

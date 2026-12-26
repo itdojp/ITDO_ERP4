@@ -14,6 +14,7 @@ function message(overrides = {}) {
     id: 'message-1',
     roomId: 'room-1',
     messageType: 'text',
+    historicalImport: false,
     parentMessageId: null,
     threadRootId: null,
     userId: 'user-1',
@@ -60,6 +61,13 @@ test('thread response exposes only the explicit additive topology contract', () 
   ]);
   assert.equal(response.createdAt, now.toISOString());
   assert.equal(Object.hasOwn(response, 'knowledgeShare'), false);
+  assert.equal(
+    Object.hasOwn(
+      chatThreadMessageResponse(message({ historicalImport: true })),
+      'historicalImport',
+    ),
+    false,
+  );
 });
 
 test('the dedicated summary response exposes only the compact posted/revoked allowlist while old responses stay unchanged', () => {

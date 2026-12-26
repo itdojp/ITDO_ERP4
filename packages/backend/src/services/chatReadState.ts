@@ -59,6 +59,7 @@ export async function getChatUnreadSummary(options: GetChatUnreadSummaryInput) {
     where: {
       roomId: options.roomId,
       deletedAt: null,
+      historicalImport: false,
       ...(state?.lastReadActivitySequence !== null &&
       state?.lastReadActivitySequence !== undefined
         ? { activitySequence: { gt: state.lastReadActivitySequence } }
@@ -95,12 +96,18 @@ export async function markChatAsRead(options: MarkChatAsReadInput) {
             roomId: options.roomId,
             deletedAt: null,
           },
-          select: { id: true, createdAt: true, activitySequence: true },
+          select: {
+            id: true,
+            createdAt: true,
+            activitySequence: true,
+            historicalImport: true,
+          },
         })
       : null;
     if (highWaterMessageId) {
       if (
         !boundaryMessage ||
+        boundaryMessage.historicalImport ||
         boundaryMessage.createdAt.getTime() !== highWater.getTime()
       ) {
         throw new InvalidChatReadBoundaryError();

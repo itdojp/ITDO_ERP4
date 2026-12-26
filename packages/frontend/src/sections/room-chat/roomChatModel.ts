@@ -523,10 +523,31 @@ export function normalizeChatThread(value: unknown): ChatThread | null {
   };
 }
 
+export function visibleReadBoundaryMessageIds(
+  messages: ChatMessage[],
+): string[] {
+  const ids = messages
+    .filter(
+      (message) =>
+        !message.deleted && Number.isFinite(Date.parse(message.createdAt)),
+    )
+    .map((message) => message.id);
+  if (new Set(ids).size !== ids.length)
+    throw new Error('Duplicate visible message identity');
+  return ids;
+}
+
 export function newestVisibleMessageBoundary(
   messages: ChatMessage[],
+  eligibility: ReadonlyMap<string, boolean>,
   options?: { excludeNewestTimestamp?: boolean },
 ) {
+  const ids = visibleReadBoundaryMessageIds(messages);
+  if (
+    eligibility.size !== ids.length ||
+    ids.some((id) => typeof eligibility.get(id) !== 'boolean')
+  )
+    return null;
   const byTimestamp = new Map<number, ChatMessage[]>();
   for (const message of messages) {
     if (message.deleted) continue;
@@ -547,9 +568,14 @@ export function newestVisibleMessageBoundary(
   const candidates = options?.excludeNewestTimestamp
     ? orderedTimestamps.slice(1)
     : orderedTimestamps;
-  const selected = candidates.find(
-    ([, atTimestamp]) => atTimestamp.length === 1,
-  )?.[1][0];
+  // A late-imported historical message has no read boundary. Apply the
+  // pagination guard to the visible timestamp groups before filtering.
+  const eligible = candidates.map(([, atTimestamp]) =>
+    atTimestamp.filter((message) => eligibility.get(message.id) === true),
+  );
+  const selected = eligible.find(
+    (atTimestamp) => atTimestamp.length === 1,
+  )?.[0];
   return selected
     ? { through: selected.createdAt, throughMessageId: selected.id }
     : null;

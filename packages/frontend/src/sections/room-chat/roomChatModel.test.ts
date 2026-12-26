@@ -5,7 +5,7 @@ import {
   formatAckPreviewInvalidLabel,
   formatAckPreviewReason,
   formatRoomLabel,
-  newestVisibleMessageBoundary,
+  newestVisibleMessageBoundary as boundaryWithEligibility,
   normalizeChatMessage,
   normalizeMentionCandidates,
   normalizeChatSearchItem,
@@ -13,7 +13,19 @@ import {
   toAttachmentRecord,
   transformLinkUri,
   type ChatRoom,
+  type ChatMessage,
 } from './roomChatModel';
+
+function newestVisibleMessageBoundary(
+  messages: ChatMessage[],
+  options?: { excludeNewestTimestamp?: boolean },
+) {
+  return boundaryWithEligibility(
+    messages,
+    new Map(messages.filter((m) => !m.deleted).map((m) => [m.id, true])),
+    options,
+  );
+}
 
 function message(
   id: string,
@@ -614,5 +626,84 @@ describe('roomChatModel', () => {
           })
         : null,
     ).toBeNull();
+  });
+});
+
+describe('historical Chatwork import read boundaries', () => {
+  function item(id: string, at: string) {
+    const normalized = normalizeChatMessage(message(id, { createdAt: at }));
+    expect(normalized).not.toBeNull();
+    return normalized!;
+  }
+  const first = '2026-08-09T00:00:00.000Z';
+  const second = '2026-08-09T00:00:01.000Z';
+
+  it('does not create a read boundary for a history-only page', () => {
+    const older = item('history', first);
+    expect(older).not.toHaveProperty('historicalImport');
+    expect(
+      boundaryWithEligibility([older], new Map([['history', false]])),
+    ).toBeNull();
+  });
+
+  it('does not advance read state past a native unread boundary for recovered history', () => {
+    const live = item('live', first);
+    const recovered = item('history', second);
+    expect(
+      boundaryWithEligibility(
+        [live, recovered],
+        new Map([
+          ['live', true],
+          ['history', false],
+        ]),
+      )?.throughMessageId,
+    ).toBe('live');
+  });
+
+  it('retains same-timestamp ambiguity between live posts only', () => {
+    const live = item('live', second);
+    const recovered = item('history', second);
+    expect(
+      boundaryWithEligibility(
+        [live, recovered],
+        new Map([
+          ['live', true],
+          ['history', false],
+        ]),
+      )?.throughMessageId,
+    ).toBe('live');
+    const other = item('other', second);
+    expect(
+      boundaryWithEligibility(
+        [live, recovered, other],
+        new Map([
+          ['live', true],
+          ['history', false],
+          ['other', true],
+        ]),
+      ),
+    ).toBeNull();
+  });
+
+  it('keeps the page timestamp guard before eligibility filtering, rejects incomplete metadata', () => {
+    const live = item('live', first);
+    const recovered = item('history', second);
+    expect(
+      boundaryWithEligibility(
+        [live, recovered],
+        new Map([
+          ['live', true],
+          ['history', false],
+        ]),
+        { excludeNewestTimestamp: true },
+      )?.throughMessageId,
+    ).toBe('live');
+    expect(
+      boundaryWithEligibility([live, recovered], new Map([['live', true]])),
+    ).toBeNull();
+    expect(
+      boundaryWithEligibility([live], new Map([['unknown', true]])),
+    ).toBeNull();
+    expect(boundaryWithEligibility([live], new Map())).toBeNull();
   });
 });

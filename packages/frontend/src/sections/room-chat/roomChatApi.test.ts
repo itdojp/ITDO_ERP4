@@ -9,6 +9,8 @@ import {
   fetchChatThread,
   fetchMentionCandidates,
   fetchRoomMessages,
+  fetchReadBoundaryEligibility,
+  resolveVisibleReadBoundary,
   isDefiniteChatRequestFailure,
   isUnavailableChatRequestFailure,
   markRoomRead,
@@ -21,6 +23,8 @@ import {
   revokeAckRequest,
   searchChatMessages,
 } from './roomChatApi';
+
+import { normalizeChatMessage } from './roomChatModel';
 
 const { api, apiResponse } = vi.hoisted(() => ({
   api: vi.fn(),
@@ -633,5 +637,127 @@ describe('roomChatApi command boundaries', () => {
       through: '2026-08-09T00:01:00.000Z',
       throughMessageId: 'reply-1',
     });
+  });
+});
+
+describe('read-boundary eligibility', () => {
+  beforeEach(() => {
+    api.mockReset();
+  });
+
+  it('batches exact IDs and honors explicit false without a fallback', async () => {
+    const ids = Array.from({ length: 201 }, (_, i) => `m-${i}`);
+    const controller = new AbortController();
+    api.mockImplementation(async (path: string, init: RequestInit) => {
+      expect(path).toBe('/chat-rooms/room-1/read-boundary-eligibility');
+      expect(init.signal).toBe(controller.signal);
+      expect(init.method).toBe('POST');
+      const batch = JSON.parse(init.body as string).messageIds as string[];
+      return {
+        items: batch
+          .slice()
+          .reverse()
+          .map((messageId) => ({
+            messageId,
+            readBoundaryEligible: messageId !== 'm-100',
+          })),
+      };
+    });
+    const result = await fetchReadBoundaryEligibility(
+      'room-1',
+      ids,
+      controller.signal,
+    );
+    expect(
+      api.mock.calls.map(([, init]) => JSON.parse(init.body).messageIds.length),
+    ).toEqual([100, 100, 1]);
+    expect(result.size).toBe(201);
+    expect(result.get('m-100')).toBe(false);
+    expect(result.get('m-200')).toBe(true);
+  });
+
+  it.each([
+    { items: [] },
+    { items: [{ messageId: 'a', readBoundaryEligible: true }] },
+    {
+      items: [
+        { messageId: 'a', readBoundaryEligible: true },
+        { messageId: 'a', readBoundaryEligible: false },
+      ],
+    },
+    {
+      items: [
+        { messageId: 'a', readBoundaryEligible: true },
+        { messageId: 'other', readBoundaryEligible: false },
+      ],
+    },
+    {
+      items: [
+        { messageId: 'a', readBoundaryEligible: true },
+        { messageId: 'b', readBoundaryEligible: 'false' },
+      ],
+    },
+    {
+      items: [
+        { messageId: 'a', readBoundaryEligible: true, body: 'secret' },
+        { messageId: 'b', readBoundaryEligible: true },
+      ],
+    },
+    {
+      items: [
+        { messageId: 'a', readBoundaryEligible: true },
+        { messageId: 'b', readBoundaryEligible: true },
+      ],
+      internal: 'secret',
+    },
+  ])('rejects malformed or incomplete response %#', async (response) => {
+    api.mockResolvedValueOnce(response);
+    await expect(
+      fetchReadBoundaryEligibility('room-1', ['a', 'b']),
+    ).rejects.toThrow(/read boundary response/);
+  });
+
+  it('rejects duplicate and cross-room identities without invoking the API', async () => {
+    await expect(
+      fetchReadBoundaryEligibility('room-1', ['a', 'a']),
+    ).rejects.toThrow(/Duplicate/);
+    const other = normalizeChatMessage(message('a', { roomId: 'room-2' }))!;
+    await expect(resolveVisibleReadBoundary('room-1', [other])).rejects.toThrow(
+      /identity/,
+    );
+    expect(api).not.toHaveBeenCalled();
+  });
+
+  it('skips deleted messages and refuses a missing or denied metadata endpoint', async () => {
+    const deleted = normalizeChatMessage(
+      message('deleted', { deletedAt: '2026-03-28T00:00:02.000Z' }),
+    )!;
+    const live = normalizeChatMessage(message('live'))!;
+    expect(await resolveVisibleReadBoundary('room-1', [deleted])).toBeNull();
+    expect(api).not.toHaveBeenCalled();
+    api.mockRejectedValueOnce(new Error('request failed (404) secret'));
+    await expect(
+      resolveVisibleReadBoundary('room-1', [deleted, live]),
+    ).rejects.toThrow('Chat request failed');
+    expect(JSON.parse(api.mock.calls[0][1].body)).toEqual({
+      messageIds: ['live'],
+    });
+  });
+
+  it('does not resolve a canceled visible request even if metadata completes', async () => {
+    const controller = new AbortController();
+    const live = normalizeChatMessage(message('a'))!;
+    api.mockImplementationOnce(async () => {
+      controller.abort();
+      return { items: [{ messageId: 'a', readBoundaryEligible: true }] };
+    });
+    expect(
+      await resolveVisibleReadBoundary(
+        'room-1',
+        [live],
+        undefined,
+        controller.signal,
+      ),
+    ).toBeNull();
   });
 });

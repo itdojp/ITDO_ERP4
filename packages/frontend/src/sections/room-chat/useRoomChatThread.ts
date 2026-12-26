@@ -7,6 +7,7 @@ import {
   isDefiniteChatRequestFailure,
   isUnavailableChatRequestFailure,
   markRoomRead,
+  resolveVisibleReadBoundary,
   postMessageReaction,
   postRoomAckRequest,
   postThreadReply,
@@ -14,7 +15,6 @@ import {
 } from './roomChatApi';
 import {
   isAckRequest,
-  newestVisibleMessageBoundary,
   threadPageSize,
   type ChatMessage,
   type ChatThread,
@@ -225,19 +225,26 @@ export function useRoomChatThread(input: {
   }, [closeThread, roomId, thread]);
 
   const markDisplayedThreadRead = useCallback(
-    async (next: ChatThread) => {
-      const boundary = newestVisibleMessageBoundary(
-        [next.root, ...next.replies],
-        {
-          excludeNewestTimestamp: Boolean(next.nextCursor),
-        },
-      );
-      if (!boundary) return true;
+    async (
+      next: ChatThread,
+      signal: AbortSignal,
+      isCurrentRequest: () => boolean,
+    ) => {
       try {
+        const boundary = await resolveVisibleReadBoundary(
+          next.root.roomId,
+          [next.root, ...next.replies],
+          {
+            excludeNewestTimestamp: Boolean(next.nextCursor),
+          },
+          signal,
+        );
+        if (!isCurrentRequest() || !boundary) return true;
         await markRoomRead(next.root.roomId, boundary);
         await onReadUpdated?.(next.root.roomId);
         return true;
       } catch (error) {
+        if (!isCurrentRequest()) return true;
         if (isUnavailableChatRequestFailure(error)) {
           return (await revalidateRoomAccess())
             ? ('failed' as const)
@@ -304,7 +311,11 @@ export function useRoomChatThread(input: {
             : fetched;
         setThread(next);
         onRootUpdated?.(next.root);
-        const readUpdated = await markDisplayedThreadRead(next);
+        const readUpdated = await markDisplayedThreadRead(
+          next,
+          controller.signal,
+          isCurrentRequest,
+        );
         if (!isCurrentRequest()) return next;
         if (readUpdated === 'access_revoked') {
           rootIdRef.current = '';
