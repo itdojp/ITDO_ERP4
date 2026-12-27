@@ -1,7 +1,13 @@
-import {DatabaseSync} from 'node:sqlite';
+import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {createPilotReadServer,readSQL} from './pilot-read-server.mjs';
+// The application's baseline Node20 does not provide node:sqlite. Only this
+// extra fixture is explicitly skipped there; a dedicated Node24 CI job runs it.
+if (process.versions.node.split('.')[0]==='20' && process.env.ERP4_PILOT_REQUIRE_SQLITE!=='1') {
+  test('required Node24 pilot fixture', {skip:'node:sqlite unavailable in Node20; dedicated Node24 job is required'}, ()=>{});
+} else {
+const {DatabaseSync}=await import('node:sqlite');
 const db=new DatabaseSync(':memory:');
 let now='2026-12-27T00:00:00.000Z';
 db.function('statement_timestamp',()=>now);
@@ -94,3 +100,4 @@ try{
  await check('postconditions still available',async()=>assert.equal((await get(prefix+'/messages')).items.length,2));
  console.log(pass+'/'+pass+' PASS: actual HTTP + SQLite engine, unchanged read SQL with custom clock/string functions; PostgreSQL not tested');
 }finally{server.close();db.close();}
+}

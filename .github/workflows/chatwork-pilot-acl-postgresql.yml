@@ -1,11 +1,39 @@
 name: ERP4 isolated source ACL PostgreSQL acceptance
 on:
   push:
-    branches: ['dot/isolated-acl-pg-20261227']
+    branches: ['dot/isolated-acl-pg-20261227', 'main']
+    paths:
+      - '.github/workflows/chatwork-pilot-acl-postgresql.yml'
+      - 'packages/backend/scripts/pilot/**'
+      - 'scripts/test-chatwork-pilot-acl-postgresql.sh'
+  pull_request:
+    branches: ['main']
+    paths:
+      - '.github/workflows/chatwork-pilot-acl-postgresql.yml'
+      - 'packages/backend/scripts/pilot/**'
+      - 'scripts/test-chatwork-pilot-acl-postgresql.sh'
 permissions:
   contents: read
 jobs:
+  required-pilot-sqlite:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      ERP4_PILOT_REQUIRE_SQLITE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
+        with:
+          node-version: 24.24.0
+      - name: Required Node24 synthetic HTTP and ACL fixtures
+        run: |
+          set -euo pipefail
+          node -e "if (process.versions.node !== '24.24.0') process.exit(1)"
+          node --test packages/backend/scripts/pilot/pilot-read.test.mjs packages/backend/scripts/pilot/pilot-acl-refresh.test.mjs
   pilot-acl-postgresql:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dot/isolated-acl-pg-20261227'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:

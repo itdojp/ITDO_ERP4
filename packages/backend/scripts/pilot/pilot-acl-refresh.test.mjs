@@ -1,8 +1,14 @@
 import assert from 'node:assert/strict';
-import {DatabaseSync} from 'node:sqlite';
+import {test} from 'node:test';
 import {generateKeyPairSync,sign} from 'node:crypto';
 import {createAclRefresh} from './pilot-acl-refresh.mjs';
 import {buildRefreshPilot} from './pilot-prisma-bind.mjs';
+// The application's baseline Node20 does not provide node:sqlite. Only this
+// extra fixture is explicitly skipped there; a dedicated Node24 CI job runs it.
+if (process.versions.node.split('.')[0]==='20' && process.env.ERP4_PILOT_REQUIRE_SQLITE!=='1') {
+  test('required Node24 pilot fixture', {skip:'node:sqlite unavailable in Node20; dedicated Node24 job is required'}, ()=>{});
+} else {
+const {DatabaseSync}=await import('node:sqlite');
 const raw=new DatabaseSync(':memory:');
 let now='2026-12-27T00:00:00.000Z';
 raw.function('statement_timestamp',()=>now);raw.function('timezone',(_,ts)=>ts);
@@ -90,3 +96,4 @@ await check('factory maps least-privilege locks internally with a raw transactio
 });
 console.log(n+'/'+n+' PASS: signed fabricated approvals on SQLite + raw factory recording test, not PostgreSQL locks');
 raw.close();
+}
