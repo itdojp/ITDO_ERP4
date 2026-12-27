@@ -111,23 +111,32 @@ function buildClearedCookie(name: string, path = '/') {
   return `${name}=; Path=${path}; Max-Age=0; HttpOnly; SameSite=Lax`;
 }
 
-function normalizeReturnTo(returnTo: unknown, frontendOrigin: string) {
-  if (typeof returnTo !== 'string' || !returnTo.trim()) return '/';
-  const normalized = returnTo.trim();
-  if (normalized.startsWith('/') && !normalized.startsWith('//'))
-    return normalized;
+function normalizeReturnTo(raw: unknown, origin: string): string {
+  if (typeof raw !== 'string' || !raw.trim()) return '/';
+  const s = raw.trim();
+  if (!s.startsWith('/') && !/^https?:\/\//i.test(s)) return '/';
   try {
-    const origin = new URL(frontendOrigin);
-    const target = new URL(normalized);
-    if (target.origin !== origin.origin) return '/';
-    return `${target.pathname}${target.search}${target.hash}` || '/';
+    const base = new URL(origin);
+    const url = new URL(s, base);
+    if (url.origin !== base.origin || url.username || url.password) return '/';
+    const dest = url.pathname + url.search + url.hash;
+    if (!dest.startsWith('/') || dest.startsWith('//')) return '/';
+    if (new URL(dest, base).origin !== base.origin) return '/';
+    return dest;
   } catch {
     return '/';
   }
 }
-
-function buildRedirectTarget(frontendOrigin: string, returnTo: string) {
-  return new URL(returnTo, frontendOrigin).toString();
+function buildRedirectTarget(origin: string, r: string): string {
+  const base = new URL(origin);
+  try {
+    const u = new URL(r, base);
+    return u.origin === base.origin && !u.username && !u.password
+      ? u.toString()
+      : new URL('/', base).toString();
+  } catch {
+    return new URL('/', base).toString();
+  }
 }
 
 function getRuntimeConfig() {

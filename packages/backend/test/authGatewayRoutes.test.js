@@ -192,6 +192,69 @@ test('production jwt_bff auth cookies include Secure by default', async () => {
   });
 });
 
+test('Google auth flow preserves same-origin returnTo and rejects unexpected origins', async () => {
+  await withEnv(productionBffEnv(), async () => {
+    const { createGoogleAuthFlow, buildSessionRedirectUrl } = await import(
+      new URL(
+        `../dist/services/authGateway.js?bust=${backendModulesCacheBust}`,
+        import.meta.url,
+      ).href
+    );
+    const origin = 'https://app.example.com';
+    const cases = [
+      [
+        '/#/open?kind=chat_message&id=synthetic-1',
+        '/#/open?kind=chat_message&id=synthetic-1',
+      ],
+      ['/chat', '/chat'],
+      [`${origin}/chat`, '/chat'],
+      [`${origin}/a/../chat`, '/chat'],
+      ['', '/'],
+      [undefined, '/'],
+      ['https://untrusted.example.test/', '/'],
+      ['//untrusted.example.test/', '/'],
+      ['/' + String.fromCharCode(92) + 'untrusted.example.test/', '/'],
+      ['/' + String.fromCharCode(9) + '/untrusted.example.test/', '/'],
+      [`${origin}//untrusted.example.test/`, '/'],
+      [`https://other@app.example.com/chat`, '/'],
+    ];
+    for (const [input, expected] of cases) {
+      let storedReturnTo;
+      const db = {
+        authOidcFlow: {
+          create: async ({ data }) => {
+            storedReturnTo = data.returnTo;
+            return { id: 'flow-001' };
+          },
+        },
+      };
+      const flow = await createGoogleAuthFlow(db, { returnTo: input });
+      assert.equal(storedReturnTo, expected, String(input));
+      assert.equal(
+        buildSessionRedirectUrl(storedReturnTo),
+        new URL(expected, origin).href,
+        String(input),
+      );
+      assert.equal(
+        new URL(flow.redirectUrl).origin,
+        'https://accounts.google.com',
+      );
+      assert.match(flow.setCookie, /erp4_auth_flow=/);
+    }
+
+    // A flow persisted before the validation was introduced is checked again
+    // at the redirect boundary, without changing active-account/cookie checks.
+    for (const storedReturnTo of [
+      '//untrusted.example.test/',
+      '/' + String.fromCharCode(92) + 'untrusted.example.test/',
+      '/' + String.fromCharCode(9) + '/untrusted.example.test/',
+      'https://untrusted.example.test/',
+    ]) {
+      assert.equal(buildSessionRedirectUrl(storedReturnTo), `${origin}/`);
+    }
+  });
+});
+
 test('Google ID token verification rejects non-canonical provider subjects', async () => {
   const { privateKey, publicKeyPem } = await getGoogleOidcTestKey();
   await withEnv(
