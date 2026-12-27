@@ -10,6 +10,8 @@ on:
 jobs:
   backend:
     runs-on: ubuntu-latest
+    env:
+      NODE_OPTIONS: --max-old-space-size=4096
     services:
       postgres:
         image: docker.io/library/postgres:15@sha256:6ab12ad4395ee49ab49fe19530f7e183c5a9c97fc47cf687b3e281bec5f91ee4
@@ -44,7 +46,6 @@ jobs:
       - run: npm run build
         working-directory: packages/backend
         env:
-          NODE_OPTIONS: --max-old-space-size=4096
           DATABASE_URL: postgresql://user:pass@localhost:5432/postgres?schema=public
       - run: npm run test:ci
         working-directory: packages/backend
@@ -61,12 +62,10 @@ jobs:
       - name: Run Knowledge LLM PostgreSQL integration
         run: ./scripts/test-knowledge-llm-budget-postgres.sh
         env:
-          NODE_OPTIONS: --max-old-space-size=4096
           KNOWLEDGE_LLM_TEST_DATABASE_URL: postgresql://user:pass@localhost:5432/erp4_knowledge_llm_budget?schema=public
       - name: Run Knowledge LLM old-application compatibility
         run: ./scripts/test-knowledge-llm-old-app.sh
         env:
-          NODE_OPTIONS: --max-old-space-size=4096
           KNOWLEDGE_LLM_OLD_APP_TEST_DATABASE_URL: postgresql://user:pass@localhost:5432/erp4_knowledge_llm_old_app?schema=public
       - name: Run PO migration synthetic fixture dry-run
         run: npm run migration:po:fixture-dry-run -- --skip-build
@@ -81,7 +80,6 @@ jobs:
       - run: npm run coverage:integrations:check
         working-directory: packages/backend
         env:
-          NODE_OPTIONS: --max-old-space-size=4096
           DATABASE_URL: postgresql://user:pass@localhost:5432/postgres?schema=public
       - run: npm run coverage:chat:check
         working-directory: packages/backend
@@ -105,6 +103,8 @@ jobs:
           DATABASE_URL: postgresql://user:pass@localhost:5432/postgres?schema=public
   coverage-auth:
     runs-on: ubuntu-latest
+    env:
+      NODE_OPTIONS: --max-old-space-size=4096
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
@@ -117,7 +117,6 @@ jobs:
       - run: npm ci --prefix packages/backend
       - run: npm run coverage:auth:check --prefix packages/backend
         env:
-          NODE_OPTIONS: --max-old-space-size=4096
           DATABASE_URL: postgresql://user:pass@localhost:5432/postgres?schema=public
 
   frontend:
