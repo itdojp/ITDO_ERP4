@@ -61,6 +61,7 @@ jobs:
       - name: Run Knowledge LLM PostgreSQL integration
         run: ./scripts/test-knowledge-llm-budget-postgres.sh
         env:
+          NODE_OPTIONS: --max-old-space-size=4096
           KNOWLEDGE_LLM_TEST_DATABASE_URL: postgresql://user:pass@localhost:5432/erp4_knowledge_llm_budget?schema=public
       - name: Run Knowledge LLM old-application compatibility
         run: ./scripts/test-knowledge-llm-old-app.sh
