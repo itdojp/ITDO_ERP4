@@ -44,6 +44,7 @@ jobs:
       - run: npm run build
         working-directory: packages/backend
         env:
+          NODE_OPTIONS: --max-old-space-size=4096
           DATABASE_URL: postgresql://user:pass@localhost:5432/postgres?schema=public
       - run: npm run test:ci
         working-directory: packages/backend
@@ -113,6 +114,7 @@ jobs:
       - run: npm ci --prefix packages/backend
       - run: npm run coverage:auth:check --prefix packages/backend
         env:
+          NODE_OPTIONS: --max-old-space-size=4096
           DATABASE_URL: postgresql://user:pass@localhost:5432/postgres?schema=public
 
   frontend:
