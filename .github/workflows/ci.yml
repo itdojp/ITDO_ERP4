@@ -81,6 +81,7 @@ jobs:
       - run: npm run coverage:integrations:check
         working-directory: packages/backend
         env:
+          NODE_OPTIONS: --max-old-space-size=4096
           DATABASE_URL: postgresql://user:pass@localhost:5432/postgres?schema=public
       - run: npm run coverage:chat:check
         working-directory: packages/backend
