@@ -416,4 +416,8 @@ env EVIDENCE_DIR="$trial_evidence_dir" OUT_DIR="$trial_report_dir" DATE_STAMP=20
 grep -Fq -- '- profile: `private-smoke`' "$trial_report_dir/2026-08-14-sakura-vps-trial-match.md" || \
   fail 'trial recorder did not preserve the collected profile'
 
+# Independent pilot acceptance tests are mandatory; use local TLS fixtures only.
+run_smoke 'pilot HTTPS pure acceptance fixtures' node tests/prior-fixtures.test.cjs
+run_smoke 'pilot HTTPS local TLS adapter' node tests/check-pilot-https.test.cjs
+
 printf 'Ops script checks completed.\n'
