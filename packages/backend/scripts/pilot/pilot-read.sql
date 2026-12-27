@@ -31,7 +31,7 @@ WITH gate_candidates AS (
  JOIN "ChatworkAuthorImport" au ON au."sourceRoomId"=p."sourceRoomId"
    AND au."sourceAuthorId"=p."sourceAuthorId" AND au."userId"=m."userId"
  WHERE p.deleted=FALSE AND m."deletedAt" IS NULL AND m."messageType"='text'
-   AND NOT EXISTS (SELECT 1 FROM "ChatAttachment" at WHERE at."messageId"=m.id) AND m."historicalImport"=p."historicalImport"
+   AND NOT EXISTS (SELECT 1 FROM "ChatAttachment" at WHERE at."messageId"=m.id) AND m."historicalImport"=TRUE AND p."historicalImport"=TRUE
    AND (($3='detail' AND p."sourceMessageId"=$4) OR
         ($3='list') OR ($3='search' AND strpos(lower(m.body),lower($4))>0))
    AND (CAST($5 AS BIGINT) IS NULL OR p."sentSeconds">CAST($5 AS BIGINT) OR

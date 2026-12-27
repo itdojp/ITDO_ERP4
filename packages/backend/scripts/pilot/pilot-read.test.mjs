@@ -60,6 +60,18 @@ try{
  await check('detail parent and stable permalink',async()=>{const r=await get(prefix+'/messages/m2');assert.equal(r.parentSourceMessageId,'m1');assert.equal(r.permalink,prefix+'/messages/m2');});
  await check('keyset pagination',async()=>{const a=await get(prefix+'/messages?limit=1');assert.equal(a.next.afterId,'m1');assert.deepEqual((await get(prefix+'/messages?afterSent='+a.next.afterSent+'&afterId='+a.next.afterId)).items.map(i=>i.sourceMessageId),['m2']);});
  await check('authorized empty differs from denied',async()=>assert.deepEqual((await get(prefix+'/search?q=unmatched')).items,[]));
+ await check('matched false import flags are excluded in list/search/detail',async()=>{
+  db.exec(`INSERT INTO "ChatworkPostImport" VALUES('ROOM1','native1','not-historical','srcAuthor',104,NULL,'native-not-historical',0,0);
+    INSERT INTO "ChatMessage" VALUES('native-not-historical','native1','author','not historical marker',NULL,0,'text');`);
+  try {
+   assert.deepEqual((await get(prefix+'/messages')).items.map(i=>i.sourceMessageId),['m1','m2']);
+   assert.deepEqual((await get(prefix+'/search?q=not%20historical%20marker')).items,[]);
+   await get(prefix+'/messages/not-historical',404);
+  } finally {
+   db.exec(`DELETE FROM "ChatworkPostImport" WHERE "sourceMessageId"='not-historical';
+      DELETE FROM "ChatMessage" WHERE id='native-not-historical';`);
+  }
+ });
  await check('deleted/attachment/ordinary excluded',async()=>{for(const m of ['dead','attached','native-ordinary'])await get(prefix+'/messages/'+m,404);});
  await check('outside room and missing source member',async()=>{await get('/pilot/rooms/ROOM2/messages',404,outsider);await get(prefix+'/messages',404,outsider);});
  await check('untrusted header and no session rejected',async()=>{const n=queries;await get(prefix+'/messages',404,'');assert.equal(queries,n);});

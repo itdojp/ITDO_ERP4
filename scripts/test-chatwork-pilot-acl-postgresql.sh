@@ -6,10 +6,31 @@ set -euo pipefail
 [[ "${GITHUB_RUN_ID:-}" =~ ^[0-9]+$ && "${GITHUB_RUN_ATTEMPT:-}" =~ ^[0-9]+$ ]]
 [[ -z "${DATABASE_URL:-}" && -z "${SHADOW_DATABASE_URL:-}" ]]
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-read -r head parent extra_parent <<< "$(git -C "$root" rev-list --parents -n 1 HEAD)"
-[[ "$parent" == 0df81dfeb0dcb22d00516a075f6f99eb34b440f5 && -z "$extra_parent" ]]
+base=0df81dfeb0dcb22d00516a075f6f99eb34b440f5
+head=$(git -C "$root" rev-parse HEAD)
+git -C "$root" merge-base --is-ancestor "$base" "$head"
+count=$(git -C "$root" rev-list --count "$base..$head")
+[[ "$count" =~ ^[0-9]+$ && "$count" -ge 1 && "$count" -le 30 ]]
+history=$(git -C "$root" rev-list --reverse "$base..$head")
+mapfile -t commits <<< "$history"
+[[ "${#commits[@]}" -eq "$count" ]]
 expected=$'A\t.github/workflows/chatwork-pilot-acl-postgresql.yml\nA\tpackages/backend/scripts/pilot/pilot-acl-isolated.sql\nA\tpackages/backend/scripts/pilot/pilot-acl-refresh.mjs\nA\tpackages/backend/scripts/pilot/pilot-acl-refresh.test.mjs\nA\tpackages/backend/scripts/pilot/pilot-pg-lock-adapter.mjs\nA\tpackages/backend/scripts/pilot/pilot-pg-lock-privileges.sql\nA\tpackages/backend/scripts/pilot/pilot-postgresql-acceptance.mjs\nA\tpackages/backend/scripts/pilot/pilot-prisma-bind.mjs\nA\tpackages/backend/scripts/pilot/pilot-read-server.mjs\nA\tpackages/backend/scripts/pilot/pilot-read.sql\nA\tpackages/backend/scripts/pilot/pilot-read.test.mjs\nA\tscripts/test-chatwork-pilot-acl-postgresql.sh'
-[[ "$(git -C "$root" diff --name-status --no-renames "$parent" "$head" | LC_ALL=C sort)" == "$expected" ]]
+[[ "$(git -C "$root" diff --name-status --no-renames "$base" "$head" | LC_ALL=C sort)" == "$expected" ]]
+# Permit bounded, ordinary review commits without allowing any commit to touch
+# another path, even if that change is later reverted.
+allowed=$(printf '%s\n' "$expected" | cut -f2)
+previous=$base
+for commit in "${commits[@]}"; do
+  parents=$(git -C "$root" rev-list --parents -n 1 "$commit")
+  [[ "$parents" == "$commit $previous" ]]
+  changed=$(git -C "$root" diff --name-only --no-renames "$previous" "$commit")
+  [[ -n "$changed" ]]
+  while IFS= read -r file; do
+    grep -Fqx -- "$file" <<< "$allowed"
+  done <<< "$changed"
+  previous=$commit
+done
+[[ "$previous" == "$head" ]]
 if [[ "${1:-}" == --preflight && "$#" == 1 ]]; then echo 'PILOT_ACL_SCOPE_PASS'; exit 0; fi
 [[ "$#" == 0 ]]
 [[ -x "$root/packages/backend/node_modules/.bin/prisma" ]]
@@ -62,7 +83,9 @@ start_phase primary
 cd "$root/packages/backend"
 ./node_modules/.bin/prisma generate --config ./prisma.config.ts >/dev/null
 ./node_modules/.bin/prisma migrate deploy --config ./prisma.config.ts >/dev/null
-npm run build >/dev/null
+# Keep the build check intact; the default 2 GiB V8 heap was exhausted on the hosted runner.
+free -m
+NODE_OPTIONS=--max-old-space-size=4096 npm run build >/dev/null
 sql_file scripts/pilot/pilot-acl-isolated.sql
 sql_file scripts/pilot/pilot-pg-lock-privileges.sql
 node scripts/pilot/pilot-postgresql-acceptance.mjs primary

@@ -98,16 +98,17 @@ async function seedReadFilters(admin){
  const source=await admin.chatworkPostImport.findUniqueOrThrow({where:{sourceRoomId_sourceMessageId:{sourceRoomId:room,sourceMessageId:'501'}}});
  const sent=source.sentSeconds+1n;
  async function direct(src,rm,id,body,flags={}){
-  const mid='fixture-native-'+id, deleted=Boolean(flags.deleted);
-  await admin.chatMessage.create({data:{id:mid,roomId:rm,userId:author,body,historicalImport:true,createdAt:new Date(Number(sent)*1000)}});
+  const mid='fixture-native-'+id, deleted=Boolean(flags.deleted), historicalImport=flags.historicalImport??true;
+  await admin.chatMessage.create({data:{id:mid,roomId:rm,userId:author,body,historicalImport,createdAt:new Date(Number(sent)*1000)}});
   await admin.chatworkPostImport.create({data:{sourceRoomId:src,sourceMessageId:id,roomId:rm,messageId:mid,sourceAuthorId:'8001',sentSeconds:sent,
-    parentSourceMessageId:flags.parent??null,version:sent,versionHash:'a'.repeat(64),rawHash:'b'.repeat(64),historicalImport:true,deleted}});
+    parentSourceMessageId:flags.parent??null,version:sent,versionHash:'a'.repeat(64),rawHash:'b'.repeat(64),historicalImport,deleted}});
   if(flags.attached)await admin.chatAttachment.create({data:{messageId:mid,provider:'local',providerKey:'fixture-attachment-only',originalName:'fixture.txt'}});
  }
  // Direct synthetic filter fixtures, not evidence that importer supports attachments/replies/delta.
  await direct(room,native,'502','second synthetic-native-import-marker',{parent:'501'});
  await direct(room,native,'503','deleted marker',{deleted:true});
  await direct(room,native,'504','attached marker',{attached:true});
+ await direct(room,native,'505','synthetic non-historical marker',{historicalImport:false});
  await direct(other,nativeOther,'999','other room synthetic-native-import-marker');
  await admin.chatMessage.create({data:{id:'fixture-ordinary',roomId:native,userId:author,body:'ordinary marker'}});
 }
@@ -270,6 +271,8 @@ try{
    const first=await fetchPilot(prefix+'/messages?limit=1');assert.equal(first.next.afterId,'501');
    assert.deepEqual((await fetchPilot(prefix+'/messages?afterSent='+first.next.afterSent+'&afterId='+first.next.afterId)).items.map(i=>i.sourceMessageId),['502']);
    assert.deepEqual((await fetchPilot(prefix+'/search?q=not-found')).items,[]);
+   assert.deepEqual((await fetchPilot(prefix+'/search?q=synthetic%20non-historical%20marker')).items,[]);
+   await fetchPilot(prefix+'/messages/505',404);
    assert.deepEqual((await fetchPilot(prefix+'/search?q='+encodeURIComponent("' OR 1=1 --"))).items,[]);
    for(const p of ['/pilot/rooms/'+other+'/messages','/chat-rooms/'+native+'/messages','/notifications','/attachments/any','/knowledge','/healthz',prefix+'/messages/503',prefix+'/messages/504',prefix+'/messages/fixture-ordinary',prefix+'/messages?limit=99',prefix+'/search?q=a&q=b',prefix+'/messages?afterSent=1'])await fetchPilot(p,404);
    await fetchPilot(prefix+'/messages',404,token,'POST');await denyAll('');await denyAll(otherToken);
