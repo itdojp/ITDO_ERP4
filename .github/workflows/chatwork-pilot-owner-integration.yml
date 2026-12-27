@@ -1,0 +1,50 @@
+name: ERP4 owner pilot synthetic integration
+on:
+  push:
+    branches: ['dot/pilot-owner-integration-20261228', 'main']
+    paths:
+      - '.github/workflows/chatwork-pilot-owner-integration.yml'
+      - 'packages/backend/scripts/pilot/**'
+      - 'scripts/test-chatwork-pilot-owner-synthetic.sh'
+  pull_request:
+    branches: ['main']
+    paths:
+      - '.github/workflows/chatwork-pilot-owner-integration.yml'
+      - 'packages/backend/scripts/pilot/**'
+      - 'scripts/test-chatwork-pilot-owner-synthetic.sh'
+permissions:
+  contents: read
+jobs:
+  owner-policy-lifecycle-probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
+        with:
+          node-version: 24.24.0
+      - run: |
+          set -euo pipefail
+          node -e "if(process.versions.node !== '24.24.0') process.exit(1)"
+          node --test packages/backend/scripts/pilot/pilot-owner-policy.test.mjs packages/backend/scripts/pilot/pilot-owner-lifecycle.test.mjs packages/backend/scripts/pilot/pilot-owner-probe.test.mjs packages/backend/scripts/pilot/pilot-owner-ui.test.mjs
+  owner-auth-http-postgresql:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dot/pilot-owner-integration-20261228'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - name: Exact fixed-base synthetic scope
+        run: bash scripts/test-chatwork-pilot-owner-synthetic.sh --preflight
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
+        with:
+          node-version: 20.19.0
+      - run: npm ci
+        working-directory: packages/backend
+      - name: Disposable real JOSE HTTP and PostgreSQL roles
+        run: bash scripts/test-chatwork-pilot-owner-synthetic.sh
