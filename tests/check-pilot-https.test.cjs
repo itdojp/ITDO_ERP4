@@ -79,7 +79,12 @@ function run(args, trusted=true) {
       const r=await run(args);
       assert.equal(r.code,code,name+' '+r.out);
       assert.equal(hits.length,count,name);
-      assert.ok(r.out.includes(reason),name+' '+r.out);
+      if(name==='duplicate') {
+        // curl versions can reject duplicate Location before our parser sees
+        // the response. Both paths must fail closed and skip authentication.
+        for(const role of ['app','api']) assert.match(r.out,new RegExp('anonymous '+role+' HOLD (ambiguous_location|curl_transport_failed)(?:\\n|$)'));
+        assert.ok(r.out.includes('authenticated SKIPPED anonymous gate not passed'));
+      } else assert.ok(r.out.includes(reason),name+' '+r.out);
       assert.ok(hits.slice(0,2).every(h=>!h.hasCredential));
       assert.ok(hits.slice(2).every(h=>h.authed));
       assert.ok(hits.every(h=>!h.url.startsWith('/cdn-cgi/')));
