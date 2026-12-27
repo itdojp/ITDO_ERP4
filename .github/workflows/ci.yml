@@ -66,6 +66,7 @@ jobs:
       - name: Run Knowledge LLM old-application compatibility
         run: ./scripts/test-knowledge-llm-old-app.sh
         env:
+          NODE_OPTIONS: --max-old-space-size=4096
           KNOWLEDGE_LLM_OLD_APP_TEST_DATABASE_URL: postgresql://user:pass@localhost:5432/erp4_knowledge_llm_old_app?schema=public
       - name: Run PO migration synthetic fixture dry-run
         run: npm run migration:po:fixture-dry-run -- --skip-build
