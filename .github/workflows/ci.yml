@@ -321,6 +321,7 @@ jobs:
           DATABASE_URL: postgresql://user:pass@localhost:5432/postgres?schema=public
       - run: npm run build --prefix packages/backend
         env:
+          NODE_OPTIONS: --max-old-space-size=4096
           DATABASE_URL: postgresql://user:pass@localhost:5432/postgres?schema=public
       - name: Generate OpenAPI
         run: node scripts/export-openapi.mjs --out tmp/openapi.json
