@@ -6,6 +6,7 @@ import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { createPrismaImportDatabase } from '../../dist/adapters/chat/prismaImportTransaction.js';
 import { buildReadOnlyPilot,buildRefreshPilot } from './pilot-prisma-bind.mjs';
+import { createAclRefresh } from './pilot-acl-refresh.mjs';
 import { fixedPilotLockAdapter } from './pilot-pg-lock-adapter.mjs';
 import { makeSyntheticArchive } from '../chatwork-native-import-synthetic.mjs';
 import { verifyArchive } from '../lib/verify-archive-v3.mjs';
@@ -190,13 +191,13 @@ try{
  server=await buildReadOnlyPilot({prisma:reader,expectedDatabase:dbName,expectedRole:expectedRole('read'),sourceRoomId:room});
  await new Promise((r,j)=>{server.once('error',j);server.listen(0,'127.0.0.1',r);});
  const lockAdapter=role=>p=>fixedPilotLockAdapter({prisma:p,createPrismaImportDatabase,sourceRoomId:room,role});
- const refresh=await buildRefreshPilot({prisma:refClient,expectedDatabase:dbName,expectedRole:expectedRole('refresh'),sourceRoomId:room,trustedReviewPublicKey:publicKey,createPrismaImportDatabase:lockAdapter('refresh')});
+ const refresh=await buildRefreshPilot({prisma:refClient,expectedDatabase:dbName,expectedRole:expectedRole('refresh'),sourceRoomId:room,trustedReviewPublicKey:publicKey,createPrismaImportDatabase});
  const importerDb=lockAdapter('import')(importer);
  const isolated=async db=>db.transaction(async tx=>assert.equal((await tx.query("SELECT current_setting('transaction_isolation') AS level")).rows[0].level,'serializable'));
  await check('Role restrictions, definer ownership/pin and UTC',()=>roleNegatives(admin,reader,refClient,importer));
  await check('Actual adapter isolation',async()=>{await isolated(lockAdapter('refresh')(refClient));await isolated(importerDb);});
  if(phase==='primary'){
-  const raw=await buildRefreshPilot({prisma:refClient,expectedDatabase:dbName,expectedRole:expectedRole('refresh'),sourceRoomId:room,trustedReviewPublicKey:publicKey,createPrismaImportDatabase});
+  const raw=createAclRefresh({db:createPrismaImportDatabase(refClient),sourceRoomId:room,trustedReviewPublicKey:publicKey});
   await check('Baseline direct row-lock under least privilege rejected (known blocker)',async()=>{
    await rejectsSql(()=>raw.begin(),'42501');
    assert.equal(await status(admin),null);assert.deepEqual(await binding(admin),{epoch:1,cursor:'c0'});
@@ -324,7 +325,7 @@ try{
    // The ordinary read is a different connection: it can see the old authorized
    // snapshot until commit. Do not claim previously delivered bytes are revoked.
    const reached=deferred(),release=deferred();
-   const holdAdapter=p=>({transaction:fn=>lockAdapter('refresh')(p).transaction(tx=>fn({
+   const holdAdapter=p=>({transaction:fn=>createPrismaImportDatabase(p).transaction(tx=>fn({
     async query(sql,args=[]){
      const res=await tx.query(sql,args);
      if(sql.startsWith('INSERT INTO "ChatworkPilotAclState"')){reached.resolve();await release.promise;}

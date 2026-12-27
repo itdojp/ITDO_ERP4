@@ -1,5 +1,6 @@
 import {createPilotReadServer,readSQL} from './pilot-read-server.mjs';
 import {createAclRefresh} from './pilot-acl-refresh.mjs';
+import {fixedPilotLockAdapter} from './pilot-pg-lock-adapter.mjs';
 // These factories are opt-in only: no registration in the normal ERP server.
 // Use separate clients and least-privilege PostgreSQL roles, never prod.
 async function assertIsolated(prisma,expectedDatabase,expectedRole,roleSuffix) {
@@ -20,7 +21,8 @@ export async function buildReadOnlyPilot({prisma,expectedDatabase,expectedRole,s
 }
 export async function buildRefreshPilot({prisma,expectedDatabase,expectedRole,sourceRoomId,trustedReviewPublicKey,createPrismaImportDatabase}) {
   await assertIsolated(prisma,expectedDatabase,expectedRole,'refresh');
-  // Existing adapter from dist/adapters/chat/prismaImportTransaction.js.
-  // It supports our fixed SELECT/INSERT INTO/UPDATE and Serializable transactions.
-  return createAclRefresh({db:createPrismaImportDatabase(prisma),sourceRoomId,trustedReviewPublicKey});
+  // Wrap the raw Prisma transaction factory here, rather than requiring the
+  // caller to remember the least-privilege lock translation.
+  const db=fixedPilotLockAdapter({prisma,createPrismaImportDatabase,sourceRoomId,role:'refresh'});
+  return createAclRefresh({db,sourceRoomId,trustedReviewPublicKey});
 }
