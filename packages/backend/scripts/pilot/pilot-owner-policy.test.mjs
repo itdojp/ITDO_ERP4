@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-const {config,route,accessOwner,googleOwner,sessionOwner,safeCookieHeader}=await import('./pilot-http-policy.mjs');
+const {config,route,accessOwner,googleOwner,sessionOwner,safeCookieHeader,validPilotReturnTo}=await import('./pilot-http-policy.mjs');
 const env={NODE_ENV:'production',ERP4_PILOT_MODE:'isolated-company-owner-only',AUTH_MODE:'jwt_bff',AUTH_ALLOW_HEADER_FALLBACK_IN_PROD:'false',AUTH_SESSION_COOKIE_SECURE:'true',AUTH_SESSION_COOKIE_NAME:'erp4_pilot_session',AUTH_SESSION_FLOW_COOKIE_NAME:'erp4_pilot_flow',AUTH_CSRF_COOKIE_NAME:'erp4_pilot_csrf',AUTH_SESSION_ABSOLUTE_TTL_HOURS:'1',AUTH_SESSION_IDLE_TTL_MINUTES:'15',AUTH_SESSION_FLOW_TTL_MINUTES:'5',ERP4_PILOT_PUBLIC_ORIGIN:'https://pilot.invalid',ERP4_PILOT_ACCESS_ISSUER:'https://test.cloudflareaccess.com',JWT_ISSUER:'https://accounts.google.com',JWT_JWKS_URL:'https://www.googleapis.com/oauth2/v3/certs',GOOGLE_OIDC_CLIENT_ID:'client-example',JWT_AUDIENCE:'client-example',GOOGLE_OIDC_CLIENT_SECRET:'synthetic',AUTH_FRONTEND_ORIGIN:'https://pilot.invalid',GOOGLE_OIDC_REDIRECT_URI:'https://pilot.invalid/auth/google/callback',ERP4_PILOT_SOURCE_ROOM:'r1',ERP4_PILOT_OWNER_ACCESS_SUB:'a1',ERP4_PILOT_OWNER_GOOGLE_SUB:'g1',ERP4_PILOT_OWNER_ACCOUNT:'u1',ERP4_PILOT_OWNER_EMAIL:'test@example.invalid',ERP4_PILOT_ACCESS_AUD:'a'.repeat(64),ERP4_PILOT_DB:'erp4_pilot_acl',ERP4_PILOT_READ_URL:'postgresql://erp4_pilot_acl_read:test1@127.0.0.1:6543/erp4_pilot_acl?schema=public',ERP4_PILOT_AUTH_URL:'postgresql://erp4_pilot_acl_auth:test2@127.0.0.1:6543/erp4_pilot_acl?schema=public'};
 let n=0;const ok=(v)=>{assert.ok(v);n++};const eq=(a,b)=>{assert.equal(a,b);n++};const bad=(k,v)=>{assert.throws(()=>config({...env,[k]:v}));n++};
 const c=config(env);eq(c.room,'r1');for(const [k,v] of [['NODE_ENV','development'],['ERP4_PILOT_MODE','demo'],['AUTH_MODE','header'],['AUTH_ALLOW_HEADER_FALLBACK_IN_PROD','true'],['AUTH_SESSION_COOKIE_SECURE','false'],['AUTH_SESSION_COOKIE_NAME','erp4_session'],['AUTH_FRONTEND_ORIGIN','https://evil.invalid'],['GOOGLE_OIDC_REDIRECT_URI','https://evil.invalid/callback'],['JWT_ISSUER','https://evil.invalid'],['JWT_JWKS_URL','https://evil.invalid/keys'],['JWT_PUBLIC_KEY','fake'],['ERP4_PILOT_ACCESS_ISSUER','https://evil.invalid'],['ERP4_PILOT_ACCESS_AUD','short'],['ERP4_PILOT_READ_URL','postgresql://erp4_pilot_acl_read:test1@external.invalid:6543/erp4_pilot_acl?schema=public'],['ERP4_PILOT_AUTH_URL',env.ERP4_PILOT_READ_URL],['DATABASE_URL','postgres://example.invalid'],['ERP4_PILOT_OWNER_EMAIL','bad'],['ERP4_PILOT_PORT','443']])bad(k,v);
@@ -16,4 +16,16 @@ bad('ERP4_PILOT_DB','erp4_pilot_other');bad('ERP4_PILOT_READ_URL',env.ERP4_PILOT
 }
 for(const p of ['/pilot/messages/','/pilot/messages/m1/extra','/pilot/messages/%2e%2e','/pilot/messages%2f','/pilot/search?q=a&q=b','/pilot/other','/pilot/rooms/r2/messages'])eq(route(c,req(p)),null);
 eq(route(c,req('/pilot/messages','POST')),null);
+// Owner human permalink continuity only; no generic redirect or AI API target.
+for(const value of ['/','/view/m1','/view/a-Z_09','/view/'+'a'.repeat(160)]){
+ ok(validPilotReturnTo(value));const r=route(c,req('/auth/google/start?returnTo='+encodeURIComponent(value)));eq(r.kind,'login');eq(r.returnTo,value);
+}
+eq(route(c,req('/auth/google/start')).returnTo,'/');
+eq(route(c,req('/view/m1')).returnTo,'/view/m1');
+for(const value of [null,undefined,0,'',' /view/m1','/view/m1 ','/view/m1\n','/view/m1\r','/view/m1\t','/view/m1\0','/view/m1/','/view/','/view/..','/view/.','/view/m1?x=1','/view/m1#x','/view/m1%2f','/view/m1%0a','/view/日本語','/view/'+'a'.repeat(161),'//evil.invalid/view/m1','https://pilot.invalid/view/m1','https://evil.invalid/view/m1','/pilot/messages/m1','/pilot/rooms/r1/messages/m1','/auth/google/start','/auth/google/callback','/view/\\m1','/%76iew/m1']){
+ eq(validPilotReturnTo(value),false);
+ if(typeof value==='string')eq(route(c,req('/auth/google/start?returnTo='+encodeURIComponent(value))),null);
+}
+for(const p of ['/auth/google/start?returnTo=%2Fview%2Fm1&returnTo=%2F','/auth/google/start?returnTo=%2Fview%2Fm1&x=1','/auth/google/start?x=%2Fview%2Fm1','/auth/google/start?returnTo=%252Fview%252Fm1','/auth/google/start?returnTo=%2Fview%2Fm1%00','/auth/google/callback?code=x&state=y&returnTo=%2Fview%2Fm1'])eq(route(c,req(p)),null);
+eq(route(c,req('/auth/google/start?returnTo=%2Fview%2Fm1','POST')),null);
 console.log(n+' policy cases PASS');

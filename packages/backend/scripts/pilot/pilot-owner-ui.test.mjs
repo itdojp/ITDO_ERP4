@@ -9,7 +9,7 @@ class Element{
  append(...xs){this.children.push(...xs);}
 }
 function h(path='/'){
- const els=Object.fromEntries(['status','results','next','list','q','searchButton','detail','logout','search'].map(k=>[k,new Element()]));
+ const els=Object.fromEntries(['status','results','next','list','q','searchButton','detail','logout','search','login'].map(k=>[k,new Element()]));
  const handlers={},requests=[],copies=[];const document={getElementById:k=>els[k],createElement:()=>new Element()};
  const window={location:{origin:'https://pilot.invalid',pathname:path},navigator:{clipboard:{writeText:async x=>copies.push(x)}},addEventListener:(k,f)=>{handlers[k]=f}};
  const fetcher=(u,opts)=>{const d=deferred();requests.push({url:new URL(u,window.location.origin).pathname,opts,d});return d.promise;}; // ignores abort intentionally: prove late results cannot render
@@ -87,4 +87,20 @@ for(const invalid of ['missing-room','unsafe-room','wrong-permalink','mixed-room
   assert.deepEqual(x.text(),[]);assert.equal(x.els.list.disabled,true);assert.equal(x.copies.length,0);
  });
 }
+await check('human permalink login retains exact local target before and after unauthenticated status',async()=>{
+ const x=h('/view/m1');const target='/auth/google/start?returnTo=%2Fview%2Fm1';
+ assert.equal(x.els.login.href,target);assert.deepEqual(x.text(),[]);assert.equal(x.requests.length,1);
+ x.reply(0,{},false);await x.ready;assert.equal(x.els.login.href,target);assert.equal(x.els.detail.disabled,true);assert.deepEqual(x.text(),[]);assert.equal(x.requests.length,1);
+});
+await check('human permalink reauth status stays body-free and preserves target while explicit detail works',async()=>{
+ const x=h('/view/m1');await x.auth();assert.equal(x.els.login.href,'/auth/google/start?returnTo=%2Fview%2Fm1');
+ x.handlers.pagehide({persisted:true});const restored=x.handlers.pageshow({persisted:true});x.reply(1,{ok:true});await restored;
+ assert.equal(x.requests.length,2);assert.deepEqual(x.text(),[]);assert.equal(x.els.login.href,'/auth/google/start?returnTo=%2Fview%2Fm1');
+ const click=x.els.detail.onclick();assert.equal(x.requests[2].url,'/pilot/messages/m1');x.reply(2,x.item('m1','safe'));await click;assert.deepEqual(x.text(),['safe']);
+});
+await check('root and invalid path never become a login continuation target',async()=>{
+ for(const path of ['/','/view/m1/extra','/view/%2F%2Fevil.invalid','/pilot/messages/m1','/view/m1\n','/view/'+'a'.repeat(161)]){
+  const x=h(path);assert.equal(x.els.login.href,'/auth/google/start');x.reply(0,{},false);await x.ready;assert.deepEqual(x.text(),[]);
+ }
+});
 console.log(count+' UI async/DOM-double scenarios PASS');

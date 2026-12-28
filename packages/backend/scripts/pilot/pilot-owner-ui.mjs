@@ -2,7 +2,10 @@
 export function mountPilotUi({document,window,fetcher,AbortControllerCtor}){
  const base='/pilot',$=id=>document.getElementById(id),origin=window.location.origin;
  const detailId=window.location.pathname.startsWith('/view/')?window.location.pathname.slice(6):null;
- const idOk=x=>typeof x==='string'&&/^[-A-Za-z0-9_]{1,160}$/.test(x);
+ const idOk=x=>typeof x==='string'&&/^[-A-Za-z0-9_]{1,160}$/.test(x)&&!(/[^A-Za-z0-9_-]/.test(x));
+ // The server shell also supplies this local link, including before script mount.
+ // Never place a JSON/API path, room identifier or arbitrary URL in the auth target.
+ $('login').href='/auth/google/start'+(idOk(detailId)?'?returnTo='+encodeURIComponent('/view/'+detailId):'');
  let gen=0,ctl=null,state='locked',next=null,kind='messages',query='';
  function clear(){ $('results').replaceChildren();$('next').hidden=true;next=null; }
  function controls(){const enabled=state==='active';$('list').disabled=!enabled;$('q').disabled=!enabled;$('searchButton').disabled=!enabled;$('detail').hidden=!idOk(detailId);$('detail').disabled=!enabled;$('next').disabled=!enabled;$('logout').disabled=state==='logout';}

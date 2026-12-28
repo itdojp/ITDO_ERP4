@@ -21,6 +21,13 @@ export function accessOwner(c,p){return p?.sub===c.accessSub&&p.email===c.email&
 export function googleOwner(c,v){return v?.providerType==='google_oidc'&&v.issuer==='https://accounts.google.com'&&v.providerSubject===c.googleSub&&v.payload?.email===c.email&&v.payload?.email_verified===true&&Number.isSafeInteger(v.payload?.exp)&&v.payload.exp>Math.floor(Date.now()/1000)}
 export function sessionOwner(c,s){return s?.providerType==='google_oidc'&&s.issuer==='https://accounts.google.com'&&s.providerSubject===c.googleSub&&s.userAccountId===c.account}
 export function exactHeader(req,name){const xs=[];for(let i=0;i<req.rawHeaders.length;i+=2)if(req.rawHeaders[i].toLowerCase()===name)xs.push(req.rawHeaders[i+1]);return xs.length===1?xs[0]:null}
+// Owner UI destinations only. Never accept a JSON/API target or an absolute URL.
+export function validPilotReturnTo(value){
+ if(value==='/')return true;
+ if(typeof value!=='string'||!value.startsWith('/view/'))return false;
+ const id=value.slice(6);
+ return token.test(id)&&!(/[^A-Za-z0-9_-]/.test(id));
+}
 export function route(c,req){
  const raw=req.url;if(typeof raw!=='string'||raw.length>4096||!raw.startsWith('/')||raw.startsWith('//')||raw.includes('\\')||raw.includes('#')||/[\x00-\x20]/.test(raw))return null;
  let u;try{u=new URL(raw,c.origin)}catch{return null}
@@ -28,12 +35,16 @@ export function route(c,req){
  const unique=[...u.searchParams.keys()].every(k=>u.searchParams.getAll(k).length===1);
  if(!unique)return null;
  const exact=(p,method='GET')=>u.pathname===p&&req.method===method;
- if(exact('/auth/google/start')&&u.search==='')return {kind:'login'};
+ if(exact('/auth/google/start')){
+  if(u.search==='')return {kind:'login',returnTo:'/'};
+  const returnTo=u.searchParams.get('returnTo');
+  return [...u.searchParams.keys()].length===1&&validPilotReturnTo(returnTo)?{kind:'login',returnTo}:null;
+ }
  if(exact('/auth/google/callback')&&[...u.searchParams.keys()].every(k=>['code','state','scope','authuser','prompt','hd'].includes(k))&&u.searchParams.get('code')&&u.searchParams.get('state'))return {kind:'callback',code:u.searchParams.get('code'),state:u.searchParams.get('state')};
  if(exact('/auth/logout','POST')&&u.search===''&&exactHeader(req,'origin')===c.origin&&!exactHeader(req,'transfer-encoding')&&[null,'0'].includes(exactHeader(req,'content-length')))return {kind:'logout'};
  if(req.method!=='GET')return null;
  if(['/','/pilot-ui.js','/healthz','/auth/status','/auth/csrf'].includes(u.pathname)&&u.search==='')return {kind:u.pathname};
- if(u.pathname.startsWith('/view/')&&u.search===''&&token.test(u.pathname.slice(6)))return {kind:'view'};
+ if(u.pathname.startsWith('/view/')&&u.search===''&&validPilotReturnTo(u.pathname))return {kind:'view',returnTo:u.pathname};
  const prefix='/pilot/rooms/'+c.room;
  // UI aliases reveal no configured source room. Only the authenticated router
  // dispatches this fixed target to the existing one-room ACL read server.
