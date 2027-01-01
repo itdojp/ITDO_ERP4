@@ -5,7 +5,7 @@ DO $$
 BEGIN
  IF current_database()<>'erp4_pilot_acl' OR current_user<>'erp4_pilot_acl_admin' THEN RAISE EXCEPTION 'wrong isolated database/owner'; END IF;
  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='erp4_pilot_acl_auth' AND rolcanlogin AND NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolinherit AND NOT rolreplication AND NOT rolbypassrls) THEN RAISE EXCEPTION 'wrong auth role'; END IF;
- IF EXISTS (SELECT 1 FROM pg_auth_members m JOIN pg_roles r ON r.oid=m.member WHERE r.rolname='erp4_pilot_acl_auth') THEN RAISE EXCEPTION 'auth role membership forbidden'; END IF;
+ IF EXISTS (SELECT 1 FROM pg_auth_members m JOIN pg_roles r ON (r.oid=m.member OR r.oid=m.roleid) WHERE r.rolname='erp4_pilot_acl_auth') THEN RAISE EXCEPTION 'auth role membership forbidden'; END IF;
 END $$;
 GRANT CONNECT ON DATABASE erp4_pilot_acl TO erp4_pilot_acl_auth;
 GRANT USAGE ON SCHEMA public TO erp4_pilot_acl_auth;
