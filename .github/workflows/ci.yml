@@ -279,6 +279,7 @@ jobs:
       - run: npx --prefix packages/frontend playwright install --with-deps chromium
       - name: Run frontend e2e
         env:
+          NODE_OPTIONS: --max-old-space-size=4096
           E2E_DB_MODE: direct
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres?schema=public
           E2E_API_BASE: http://127.0.0.1:3002
